@@ -20,6 +20,9 @@ dependencies = [
     "asyncpg>=0.30.0",
     "passlib[bcrypt]>=1.7.4",
     "bcrypt>=4.0.0",
+    "loguru>=0.8.0",
+    "psycopg>=3.3.10",
+    "ipython>=9.19.1",
 ]
 
 
