@@ -59,7 +59,8 @@ async def login(request: Request, response: Response):
             password.encode("utf-8"),
             user.password.encode("utf-8"),
         )
-    except Exception:
+    except Exception as exc:
+        logger.warning(f"[Auth] checkpw 异常 ({type(exc).__name__}): {exc}")
         password_ok = False
 
     if not password_ok:

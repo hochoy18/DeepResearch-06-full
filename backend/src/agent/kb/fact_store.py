@@ -274,7 +274,13 @@ class FactStore:
     @property
     def client(self) -> MilvusClient:
         if self._client is None:
-            self._client = MilvusClient(uri=self.uri)
+            # 认证模式：.env 配 MILVUS_TOKEN=user:password（Milvus ACL 开启时必需）
+            token = os.getenv("MILVUS_TOKEN")
+            self._client = (
+                MilvusClient(uri=self.uri, token=token)
+                if token
+                else MilvusClient(uri=self.uri)
+            )
         return self._client
 
     def _ensure_collection(self) -> None:

@@ -49,7 +49,9 @@ async def _get_redis() -> redis.Redis:
     """延迟获取 Redis 连接（复用同一个连接池）."""
     global _redis
     if _redis is None:
-        _redis = redis.from_url(REDIS_URL, decode_responses=True)
+        # socket_timeout 必须大于 STREAM_BLOCK_MS(5s)：redis-py 8.2 阻塞读超时
+        # 与 block 参数等长竞态，会误抛 TimeoutError 导致 worker 空转
+        _redis = redis.from_url(REDIS_URL, decode_responses=True, socket_timeout=30)
     return _redis
 
 
