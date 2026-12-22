@@ -55,6 +55,17 @@ class _RecordingAppModule(types.ModuleType):
         raise AttributeError(name)
 
 
+def _install_fake_modules(monkeypatch, events, cwd_at_import, app_sentinel):
+    """向 sys.modules 注入伪 uvicorn / agent / agent.app，返回 fake_uvicorn."""
+    fake_uvicorn = MagicMock(name="uvicorn")
+    monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
+    monkeypatch.setitem(
+        sys.modules, "agent.app", _RecordingAppModule(events, cwd_at_import, app_sentinel)
+    )
+    return fake_uvicorn
+
+
 @pytest.fixture
 def run_env(monkeypatch, tmp_path):
     """隔离运行环境：伪 uvicorn / agent.app + 记录式 load_dotenv + 干净 cwd 与 sys.path."""
@@ -62,12 +73,7 @@ def run_env(monkeypatch, tmp_path):
     cwd_at_import: list = []
     app_sentinel = object()
 
-    fake_uvicorn = MagicMock(name="uvicorn")
-    monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
-    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
-    monkeypatch.setitem(
-        sys.modules, "agent.app", _RecordingAppModule(events, cwd_at_import, app_sentinel)
-    )
+    fake_uvicorn = _install_fake_modules(monkeypatch, events, cwd_at_import, app_sentinel)
 
     run_module = _load_run_module("run_under_test")
 
@@ -176,12 +182,9 @@ class TestModuleHygiene:
         import dotenv
 
         events: list = []
-        fake_uvicorn = MagicMock(name="uvicorn")
         load_dotenv_spy = MagicMock()
         monkeypatch.setattr(dotenv, "load_dotenv", load_dotenv_spy)
-        monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
-        monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
-        monkeypatch.setitem(sys.modules, "agent.app", _RecordingAppModule(events, [], object()))
+        fake_uvicorn = _install_fake_modules(monkeypatch, events, [], object())
         monkeypatch.chdir(tmp_path)
 
         _load_run_module("run_hygiene_check")
