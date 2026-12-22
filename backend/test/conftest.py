@@ -2,6 +2,7 @@
 
 import os
 import pytest
+import pytest_asyncio
 from unittest.mock import MagicMock, patch
 
 
@@ -133,3 +134,41 @@ def mock_dashscope_app():
 
         mock_app.call.return_value = _make_response()
         yield mock_app
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# Database fixtures
+# ═══════════════════════════════════════════════════════════════════════
+
+@pytest_asyncio.fixture
+async def sqlite_factory():
+    """内存 SQLite 异步会话工厂（设计 D14），与 PostgreSQL 解耦的表结构级测试。
+
+    - StaticPool：单连接复用，防止 :memory: 库随连接释放而丢失；
+    - PRAGMA foreign_keys=ON：SQLite 默认关闭外键约束，级联行为测试必需；
+    - 建表范围：agent.db.models.Base 全部四张业务表。
+    """
+    from sqlalchemy import event
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import StaticPool
+
+    from agent.db.models import Base
+
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _enable_sqlite_fk(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    yield async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+    await engine.dispose()

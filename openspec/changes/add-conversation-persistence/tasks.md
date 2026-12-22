@@ -2,10 +2,10 @@
 
 ## 1. 数据模型与建表
 
-- [ ] 1.1 重写 `backend/src/agent/db/models.py`：删除 UserThread；新增 Tenant / Conversation（thread_id 主键、status 默认 running）/ Message（uuid 主键、FK CASCADE、meta=Column("metadata", JSONB with_variant JSON/sqlite)、两条唯一约束）；User 增加 tenant_id(FK)/email/display_name；统一 DateTime(timezone=True)。验证：`python -c "from agent.db.models import Base; print(sorted(Base.metadata.tables))"` 输出 conversations/messages/tenants/users，无 user_threads。
-- [ ] 1.2 重构 `backend/src/agent/db/init_db.py`：`_create_indexes()` 换成 conversations(user_id, updated_at DESC) 与 messages(conversation_id, seq) 索引；`--drop` 分支追加显式 `DROP TABLE IF EXISTS user_threads CASCADE`；种子逻辑抽为可导入的 `seed_defaults(session_factory)`（upsert 默认租户 slug=default → zhangsan/lisi 带 tenant_id，已存在跳过）。验证：本地 PG 可用时 `python -m agent.db.init_db --drop` 成功且 psql 见 4 表、tenants 1 行、users 2 行 tenant_id 非空；PG 不可用则由 1.4 的 SQLite 测试覆盖并记录缺口。
-- [ ] 1.3 `backend/pyproject.toml` dev extra 加 `aiosqlite>=0.20` 并安装；`backend/test/conftest.py` 新增 `sqlite_factory` fixture（内存库 + StaticPool + connect 时 PRAGMA foreign_keys=ON + create_all，不动 autouse mock_env）。验证：现有测试套件仍全绿（fixture 未被使用前无副作用）。
-- [ ] 1.4 新增 `backend/test/test_db_models.py`：四表 create_all；seed_defaults 产出默认租户与归属种子用户；username 重复 / (conversation_id, client_message_id) / (conversation_id, seq) 违反均抛 IntegrityError；meta JSON round-trip；删 conversation 级联删 messages。验证：`python -m pytest test/test_db_models.py -v` 通过。
+- [x] 1.1 重写 `backend/src/agent/db/models.py`：删除 UserThread；新增 Tenant / Conversation（thread_id 主键、status 默认 running）/ Message（uuid 主键、FK CASCADE、meta=Column("metadata", JSONB with_variant JSON/sqlite)、两条唯一约束）；User 增加 tenant_id(FK)/email/display_name；统一 DateTime(timezone=True)。验证：`python -c "from agent.db.models import Base; print(sorted(Base.metadata.tables))"` 输出 conversations/messages/tenants/users，无 user_threads。
+- [x] 1.2 重构 `backend/src/agent/db/init_db.py`：`_create_indexes()` 换成 conversations(user_id, updated_at DESC) 与 messages(conversation_id, seq) 索引；`--drop` 分支追加显式 `DROP TABLE IF EXISTS user_threads CASCADE`；种子逻辑抽为可导入的 `seed_defaults(session_factory)`（upsert 默认租户 slug=default → zhangsan/lisi 带 tenant_id，已存在跳过）。验证：本地 PG 可用时 `python -m agent.db.init_db --drop` 成功且 psql 见 4 表、tenants 1 行、users 2 行 tenant_id 非空；PG 不可用则由 1.4 的 SQLite 测试覆盖并记录缺口。
+- [x] 1.3 `backend/pyproject.toml` dev extra 加 `aiosqlite>=0.20` 并安装；`backend/test/conftest.py` 新增 `sqlite_factory` fixture（内存库 + StaticPool + connect 时 PRAGMA foreign_keys=ON + create_all，不动 autouse mock_env）。验证：现有测试套件仍全绿（fixture 未被使用前无副作用）。
+- [x] 1.4 新增 `backend/test/test_db_models.py`：四表 create_all；seed_defaults 产出默认租户与归属种子用户；username 重复 / (conversation_id, client_message_id) / (conversation_id, seq) 违反均抛 IntegrityError；meta JSON round-trip；删 conversation 级联删 messages。验证：`python -m pytest test/test_db_models.py -v` 通过。
 
 ## 2. 持久化层与写入点
 
