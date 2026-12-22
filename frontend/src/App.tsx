@@ -6,7 +6,19 @@ import { ProcessedEvent } from "@/components/ActivityTimeline";
 import { WelcomeScreen } from "@/components/WelcomeScreen";
 import { ChatMessagesView } from "@/components/ChatMessagesView";
 import { ResearchStreamChatView } from "@/components/ResearchStreamChatView";
+import { ConversationSidebar } from "@/components/ConversationSidebar";
 import { Button } from "@/components/ui/button";
+import {
+  fetchConversations,
+  fetchConversationMessages,
+  deleteConversation,
+  type ConversationSummary,
+} from "@/lib/conversations";
+
+/** 侧栏分页大小（后端 limit 上限 100） */
+const SIDEBAR_PAGE_SIZE = 50;
+/** 刷新恢复用的 sessionStorage 键（D13：会话级记忆，不上路由） */
+const ACTIVE_THREAD_STORAGE_KEY = "dr_active_thread";
 
 export default function App() {
   const [processedEventsTimeline, setProcessedEventsTimeline] = useState<
@@ -21,6 +33,19 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [savedEffort, setSavedEffort] = useState("medium");
   const [savedModel, setSavedModel] = useState("qwen-plus-latest");
+
+  // ── 会话侧栏 state（tasks 5.2）─────────────────────────────
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [conversationsTotal, setConversationsTotal] = useState(0);
+  const [sidebarLoading, setSidebarLoading] = useState(false);
+  const [sidebarLoadingMore, setSidebarLoadingMore] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState("");
+  /** 会话选择竞态守卫：快速连点只认最后一次（与 hook 内 loadSeqRef 双层防护） */
+  const selectSeqRef = useRef(0);
+  /** researchStream.isLoading 前值：探测 true→false 跳变触发列表刷新 */
+  const prevStreamLoadingRef = useRef(false);
+  /** 刷新恢复只在 mount 执行一次（StrictMode 双执行保护） */
+  const restoredRef = useRef(false);
   const thread = useStream<{
     messages: Message[];
     initial_search_query_count: number;
@@ -241,9 +266,132 @@ export default function App() {
     window.location.reload();
   }, [thread]);
 
+  // ── 会话侧栏 handlers（tasks 5.2）──────────────────────────
+
+  /** 重拉会话列表第一页（mount / currentThreadId 变化 / isLoading 落回 / 删除后触发） */
+  const refreshConversations = useCallback(async () => {
+    setSidebarLoading(true);
+    try {
+      const data = await fetchConversations(SIDEBAR_PAGE_SIZE, 0);
+      setConversations(data.items);
+      setConversationsTotal(data.total);
+    } catch (err) {
+      console.error("刷新会话列表失败:", err);
+    } finally {
+      setSidebarLoading(false);
+    }
+  }, []);
+
+  /** 加载更多：offset 递增追加（按 thread_id 去重，防刷新导致的页间重复） */
+  const handleLoadMoreConversations = useCallback(async () => {
+    setSidebarLoadingMore(true);
+    try {
+      const data = await fetchConversations(SIDEBAR_PAGE_SIZE, conversations.length);
+      setConversations(prev => {
+        const seen = new Set(prev.map(c => c.thread_id));
+        return [...prev, ...data.items.filter(c => !seen.has(c.thread_id))];
+      });
+      setConversationsTotal(data.total);
+    } catch (err) {
+      console.error("加载更多会话失败:", err);
+    } finally {
+      setSidebarLoadingMore(false);
+    }
+  }, [conversations.length]);
+
+  /** 新建会话：清空对话状态回欢迎屏，下次提交生成新会话 */
+  const handleNewConversation = useCallback(() => {
+    selectSeqRef.current++; // 使在途的会话加载失效
+    researchStream.resetConversation();
+    setProcessedEventsTimeline([]);
+    setHistoricalActivities({});
+    setActiveThreadId("");
+    sessionStorage.removeItem(ACTIVE_THREAD_STORAGE_KEY);
+  }, [researchStream]);
+
+  /** 点击侧栏会话：加载历史 → 清 timeline → 记忆 → running 时重连续播 */
+  const handleSelectConversation = useCallback(async (threadId: string) => {
+    const seq = ++selectSeqRef.current;
+    try {
+      const detail = await fetchConversationMessages(threadId);
+      if (seq !== selectSeqRef.current) return; // 已有更新的选择，放弃本次结果
+      researchStream.loadConversation(detail);
+      setProcessedEventsTimeline([]);
+      setHistoricalActivities({});
+      setAwaitingPlanConfirmation("unconfirmed");
+      setActiveThreadId(threadId);
+      sessionStorage.setItem(ACTIVE_THREAD_STORAGE_KEY, threadId);
+      // 进行中会话 → 重连事件流续播；终态会话仅展示历史，不建连接
+      if (detail.conversation.status === "running") {
+        researchStream.reconnectStream(threadId);
+      }
+    } catch (err) {
+      if (seq !== selectSeqRef.current) return;
+      console.error("加载会话失败:", err);
+    }
+  }, [researchStream]);
+
+  /** 删除会话：API 删除 → 刷新列表；删的是激活会话 → 回欢迎屏 */
+  const handleDeleteConversation = useCallback(async (threadId: string) => {
+    try {
+      await deleteConversation(threadId);
+    } catch (err) {
+      console.error("删除会话失败:", err);
+    }
+    if (threadId === activeThreadId) {
+      handleNewConversation();
+    }
+    refreshConversations();
+  }, [activeThreadId, handleNewConversation, refreshConversations]);
+
+  // ── 会话侧栏 effects ──────────────────────────────────────
+
+  // 列表刷新触发点①②：mount + currentThreadId 变化（新会话产生/切换/清空）
+  useEffect(() => {
+    refreshConversations();
+  }, [refreshConversations, researchStream.currentThreadId]);
+
+  // 列表刷新触发点③：researchStream.isLoading true→false（任务到达终态）
+  useEffect(() => {
+    if (prevStreamLoadingRef.current && !researchStream.isLoading) {
+      refreshConversations();
+    }
+    prevStreamLoadingRef.current = researchStream.isLoading;
+  }, [researchStream.isLoading, refreshConversations]);
+
+  // 激活会话同步：侧栏高亮 + sessionStorage 记忆（覆盖点击切换与首次提交新会话两条路径）
+  useEffect(() => {
+    const tid = researchStream.currentThreadId;
+    setActiveThreadId(tid);
+    if (tid) {
+      sessionStorage.setItem(ACTIVE_THREAD_STORAGE_KEY, tid);
+    }
+  }, [researchStream.currentThreadId]);
+
+  // 刷新恢复：mount 时读 sessionStorage 自动重载刷新前正在查看的会话（D13）
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = sessionStorage.getItem(ACTIVE_THREAD_STORAGE_KEY);
+    if (saved) {
+      handleSelectConversation(saved);
+    }
+  }, [handleSelectConversation]);
+
   return (
     <div className="flex h-screen bg-neutral-800 text-neutral-100 font-sans antialiased">
-      <main className="h-full w-full max-w-4xl mx-auto">
+      <ConversationSidebar
+        conversations={conversations}
+        loading={sidebarLoading}
+        loadingMore={sidebarLoadingMore}
+        activeThreadId={activeThreadId}
+        hasMore={conversationsTotal > conversations.length}
+        onLoadMore={handleLoadMoreConversations}
+        onSelect={handleSelectConversation}
+        onNew={handleNewConversation}
+        onDelete={handleDeleteConversation}
+      />
+      <main className="h-full flex-1 min-w-0">
           {thread.messages.length === 0 && researchStream.messages.length === 0 ? (
             <WelcomeScreen
               handleSubmit={handleSubmit}
