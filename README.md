@@ -28,6 +28,7 @@ deep research/
 │   │   │       ├── __init__.py
 │   │   │       └── llm.py           # 大语言模型接口
 │   │   └── main.py                  # 主程序入口
+│   ├── run.py                       # Python 启动入口（uvicorn，默认 127.0.0.1:2024）
 │   ├── langgraph.json               # LangGraph 配置文件
 │   ├── pyproject.toml               # Python 项目配置
 ├── frontend/                        # 前端应用目录
@@ -80,10 +81,11 @@ npm install
 ```
 
 **3. Run Development Servers:**
-配置好相关的APIKey后，运行以下命令启动后端服务
+配置好相关的APIKey（可写入 `backend/.env`，或在进程中显式导出；显式环境变量优先于 `.env`）后，在仓库根目录运行以下命令启动后端服务：
 ```bash
-run_backend.bat
+python backend/run.py
 ```
+Python 入口默认监听 `127.0.0.1:2024`（可用 `HOST`/`PORT` 环境变量覆盖）：导入应用前自动加载 `backend/.env`、把 `backend/src` 加入模块搜索路径，并以 `reload=False` 启动应用。Windows 下也可执行 `run_backend.bat`，Mac/Linux 下可执行 `sh run_backend.sh`，两个脚本都会定位 `backend/` 后执行 `python run.py`。
 
 运行以下命令启动前端服务
 ```bash
@@ -94,9 +96,30 @@ MAC（linux）下可以参考run.sh，run.sh属于整体的运行和部署脚本
 sh run.sh
 ```
 
+**PyCharm Run/Debug Configuration**（后端断点调试，与命令行启动共用同一入口）：
+
+| 配置项 | 值 |
+|---|---|
+| Run kind | Python（Script path 模式，而非 Module name） |
+| Script path | `<仓库根>/backend/run.py` |
+| Interpreter | `backend/.venv` 的 Python 解释器（或自己的 conda 环境） |
+| Working directory | `<仓库根>/backend`（脚本也会自动 chdir，填仓库根亦可） |
+| 环境变量 | 无需手动配置：脚本在导入应用前自动加载 `backend/.env`，PyCharm/进程显式设置的环境变量优先于 `.env`；按需追加 `HOST`/`PORT` |
+| PYTHONPATH | 无需配置：脚本自动把 `backend/src` 加入 `sys.path` |
+
+以 Debug 方式启动后，可直接在 `app.py` 路由、worker 与图节点命中断点：入口固定 `reload=False`，不会派生使断点失效的热重载子进程。需要热重载时继续使用 `run_uvicorn_backend.bat` 或 `uvicorn agent.app:app --reload`。
+
 **4. 启动后的接口**
 
-后端服务在启动时会提供三个访问链接：  
+默认通过 Python 入口（`python backend/run.py`）启动，此时后端仅提供自定义 FastAPI 应用的路由：
+
+1. API: http://127.0.0.1:2024  
+用途：后端服务的根地址  
+功能：提供登录认证、`/api/whoami`、`/api/models`（获取模型列表）、`/api/conversations`（会话历史）、`/api/research`（研究任务提交）与 SSE 事件流等自定义端点；研究任务由同进程 worker 执行 Agent 工作流（graph.py 定义的研究流程）
+
+> **Python 入口的差异**：不提供 LangGraph Platform 自动生成的 `/threads`、`/runs`、`/assistants` 端点（登录后请求这些路径返回 404；未登录时由既有认证中间件先行拦截返回 401），也不提供 LangSmith Studio；FastAPI 应用以 `docs_url=None` 创建，`/docs` 同样不可用；前端已废弃的 `useStream` fallback 通道在该入口下不可用（主流程 `/api/research` + SSE 不受影响）。
+
+需要 Platform 端点或 Studio 可视化调试时，仍可选用 LangGraph CLI（`backend/langgraph.json` 保留）：执行 `cd backend && langgraph dev` 后，后端服务在启动时会提供三个访问链接：
 1. API: http://127.0.0.1:2024  
 用途：LangGraph 后端服务的根地址  
 功能：提供所有 LangGraph 自动生成的标准端点（如 /runs/stream、/threads 等）、处理前端的流式通信请求、执行 Agent 工作流（graph.py 定义的研究流程）、包含自定义的 /api/models 接口（获取模型列表），前端应用通过 LangGraph SDK 调用

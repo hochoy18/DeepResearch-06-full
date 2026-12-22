@@ -1,10 +1,10 @@
-# Spec Delta
+# backend-runtime Specification
 
 ## Purpose
 
 定义后端服务的 Python 启动入口及其环境变量加载、监听配置、调试兼容行为与启动后运行能力，使开发者可通过脚本直接启动并与 PyCharm Debug 配合使用。
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Python 脚本启动后端服务
 
@@ -63,8 +63,8 @@ Python 入口 SHALL 仅提供自定义 FastAPI 应用路由，不提供 LangGrap
 
 #### Scenario: 访问 Platform 端点
 
-- **WHEN** 服务仅通过 `backend/run.py` 启动后请求 `/threads`
-- **THEN** 后端返回 404，而非 LangGraph Platform 的线程接口响应
+- **WHEN** 服务仅通过 `backend/run.py` 启动后，已登录用户请求 `/threads`
+- **THEN** 后端返回 404，而非 LangGraph Platform 的线程接口响应；未登录请求由既有认证中间件先行拦截返回 401，认证行为不因启动方式改变
 
 #### Scenario: 文档说明启动方式差异
 
