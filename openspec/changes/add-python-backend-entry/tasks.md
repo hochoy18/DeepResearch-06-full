@@ -8,8 +8,8 @@
 
 ## 2. 启动脚本与文档
 
-- [ ] 2.1 更新 `run_backend.sh` 与 `run_backend.bat` 为定位 `backend/` 后执行 `python run.py`，不再调用 `langgraph dev`；验证：`bash -n run_backend.sh` 通过，审查两个脚本内容包含 `run.py` 且不含 `langgraph dev`。
-- [ ] 2.2 更新 `README.md`：后端 Quick Start 改为 `python backend/run.py`，补充 PyCharm Run/Debug Configuration（Script path、Interpreter、Working directory、环境变量）以及 Python 入口不提供 `/threads`、`/runs`、`/assistants` 和 Studio、仍可选用 `langgraph dev` 的说明；验证：README 中可检索到上述命令、配置项与差异说明，步骤与 `backend/run.py` 实际行为一致。
+- [x] 2.1 更新 `run_backend.sh` 与 `run_backend.bat` 为定位 `backend/` 后执行 `python run.py`，不再调用 `langgraph dev`；验证：`bash -n run_backend.sh` 通过，审查两个脚本内容包含 `run.py` 且不含 `langgraph dev`。
+- [x] 2.2 更新 `README.md`：后端 Quick Start 改为 `python backend/run.py`，补充 PyCharm Run/Debug Configuration（Script path、Interpreter、Working directory、环境变量）以及 Python 入口不提供 `/threads`、`/runs`、`/assistants` 和 Studio、仍可选用 `langgraph dev` 的说明；验证：README 中可检索到上述命令、配置项与差异说明，步骤与 `backend/run.py` 实际行为一致。
 
 ## 3. 集成验证
 
