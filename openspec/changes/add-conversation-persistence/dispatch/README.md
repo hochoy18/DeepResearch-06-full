@@ -47,7 +47,14 @@ python -c "from agent.db.models import Base; print(sorted(Base.metadata.tables))
 5. 提交信息：中文 conventional 风格，结尾空行 + `Co-Authored-By: Claude Code <noreply@anthropic.com>`；身份已是 hochoy18（local config），若异常不要改全局配置，停下来报告。
 6. 依据冲突时以 `design.md` D1–D14 为准；设计没覆盖的自行决策要在报告里写明。
 
-## 4. 每个终端的完成报告格式（贴回主会话）
+## 4. 质量门禁（每个终端必做；取自 `openspec/config.yaml` apply guidance，commit 52ed48e）
+
+1. **TDD 纵向切片**：每个行为任务先按 `specs/` 对应 Scenario 写失败测试（red）→ 再写最小实现（green）。一个 slice 一个红绿循环，禁止先堆完所有实现再补测试（或反之）。轨道内的「实现任务 ↔ 测试任务」配对执行：B2 = 2.1↔2.4 / 2.2↔2.5 / 2.3↔2.6；B3 = 3.1↔3.3；F 无单测，按每个任务的 `npm run build` 验证走红绿替代（先写坏断言确认 build 失败亦可）。
+2. **每任务验证后**才回报完成：运行 `tasks.md` 该任务「验证：」的命令，确认通过并把关键输出贴进报告；未通过不得视为完成（checkbox 由主会话统一勾）。
+3. **轨道收尾 code-review**：本轨道最后一个任务完成后自查一遍——Standards 轴对照 AGENTS.md、CONTEXT.md、`docs/` 规范；Spec 轴对照本 change `specs/` delta。findings 与处理方式写进报告的「与设计的偏差」。
+4. **冲突即停**：实现与 spec/design 冲突或需要扩大范围时，停下来在报告中写明并求助；不静默缩窄、跳过或简化 spec 指定的行为。
+
+## 5. 每个终端的完成报告格式（贴回主会话）
 
 ```
 ## 轨道：B2/B3/F
@@ -58,7 +65,7 @@ python -c "from agent.db.models import Base; print(sorted(Base.metadata.tables))
 - 未决/求助：<无 | 具体问题>
 ```
 
-## 5. 集成阶段（回主会话做，不派发）
+## 6. 集成阶段（回主会话做，不派发）
 
 - 3.2 `app.py` 注册 history router（一行 + import）
 - 6.1 `cd backend && python -m pytest test/ -v` 全量
