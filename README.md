@@ -295,4 +295,4 @@ DELETE /api/conversations/{thread_id}
 
 会话不存在或非本人：`404 {"error": "会话不存在"}`。
 
-> **注意**：删除会话不会清理 Redis checkpoint（会话执行态快照），其依 7 天 TTL 自然过期；删除后同一 `thread_id` 不再可寻址，残留快照无副作用。
+> **注意**：删除会话不会清理其 checkpoint（会话执行态快照，存于 PostgreSQL checkpoint 库），checkpoint 长期保留（容量清理独立跟踪，见 ADR-014）；删除后同一 `thread_id` 不再可寻址，残留快照无副作用。

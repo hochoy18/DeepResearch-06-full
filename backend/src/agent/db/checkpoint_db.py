@@ -16,6 +16,7 @@ import re
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from loguru import logger
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
 # postgresql+asyncpg:// / postgresql+psycopg:// 等 SQLAlchemy 方言前缀
@@ -54,6 +55,25 @@ def get_checkpoint_url() -> str:
             "deepresearch_cp_v1），服务拒绝启动。"
         )
     return normalize_pg_url(raw)
+
+
+def get_checkpoint_conn_parts() -> dict:
+    """解析归一化连接串为 libpq 参数字典（host/port/user/password/dbname，百分号编码已解码）。
+
+    连接串解析知识集中在本模块，init_db 建库复用（避免解析逻辑散落两处）。
+    """
+    return conninfo_to_dict(get_checkpoint_url())
+
+
+def make_admin_conninfo(parts: dict) -> str:
+    """以同凭据构造指向 ``postgres`` 管理库的连接串（init_db 建库用）。"""
+    return make_conninfo(
+        host=parts.get("host") or "localhost",
+        port=parts.get("port") or "5432",
+        user=parts.get("user") or "",
+        password=parts.get("password"),
+        dbname="postgres",
+    )
 
 
 async def init_checkpointer() -> AsyncPostgresSaver:

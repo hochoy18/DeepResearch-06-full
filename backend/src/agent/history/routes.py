@@ -43,7 +43,7 @@ async def get_conversation_messages(request: Request, thread_id: str):
 
 @router.delete("/api/conversations/{thread_id}")
 async def delete_conversation(request: Request, thread_id: str):
-    """删除本人会话（消息 FK 级联）；不清理 Redis checkpoint（7 天 TTL 自然过期）."""
+    """删除本人会话（消息 FK 级联）；不清理 checkpoint（PostgreSQL 长期保留，ADR-014）."""
     user_id = request.state.user_id
     async with get_session_factory()() as session:
         deleted = await service.delete_conversation(session, user_id, thread_id)

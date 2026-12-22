@@ -100,21 +100,20 @@ async def init_checkpoint_db() -> None:
     - 账号无 CREATEDB 权限时报明确错误，并给出手工 createdb 命令
     """
     from psycopg import AsyncConnection, sql
-    from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-    from agent.db.checkpoint_db import get_checkpoint_url
+    from agent.db.checkpoint_db import (
+        get_checkpoint_conn_parts,
+        get_checkpoint_url,
+        make_admin_conninfo,
+    )
 
     url = get_checkpoint_url()
-    info = conninfo_to_dict(url)
+    info = get_checkpoint_conn_parts()  # 解析知识集中在 checkpoint_db
     db_name = info.get("dbname") or ""
     user = info.get("user") or ""
     host = info.get("host") or "localhost"
     port = info.get("port") or "5432"
-
-    admin_conninfo = make_conninfo(
-        host=host, port=port, user=user,
-        password=info.get("password"), dbname="postgres",
-    )
+    admin_conninfo = make_admin_conninfo(info)
     try:
         async with await AsyncConnection.connect(
             admin_conninfo, autocommit=True

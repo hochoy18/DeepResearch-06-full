@@ -1,13 +1,13 @@
 # ADR-014: LangGraph Checkpoint 存储迁移至 PostgreSQL
 
 ## 状态
-Accepted（已实现并通过 OpenSpec change `migrate-checkpointer-to-postgres` 验证）
+Accepted（已通过 OpenSpec change `migrate-checkpointer-to-postgres` 实现；端到端验证结果与归档见该 change tasks 6.1）
 
 ## 背景
 LangGraph checkpoint 此前存于 Redis（`AsyncRedisSaver`，TTL 7 天、读时刷新），而业务数据（tenants/users/conversations/messages）已持久化在 PostgreSQL（ADR-013）。问题有三：
 
 1. **职责混杂**：Redis 同时承担易失职责（Streams 队列、SSE 事件流、session、搜索缓存，ADR-004/008）与持久职责（checkpoint），语义相反的两类数据共用一套存储与运维策略。
-2. **7 天易失**：超过 TTL 的会话无法恢复续接；ADR-013 虽以 DB 为历史事实源，但"paused 会话确认计划"“追问续接"依赖 checkpoint 存活，7 天是硬上限。
+2. **7 天易失**：超过 TTL 的会话无法恢复续接；ADR-013 虽以 DB 为历史事实源，但"paused 会话确认计划""追问续接"依赖 checkpoint 存活，7 天是硬上限。
 3. **不可 SQL 审计**：checkpoint 是研究过程状态（计划、中间消息、子图状态）的唯一载体，存 Redis 无法用 SQL 直接查询分析。
 
 ## 决策
