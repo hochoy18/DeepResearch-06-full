@@ -419,7 +419,7 @@ class WebSearchAgent(MCPAgent):
         if cached is not None:
             return cached
 
-        api_key = os.getenv("DASHSCOPE_API_KEY") or os.getenv("APP_TOKEN")
+        api_key = os.getenv("MCP_APP_TOKEN") or os.getenv("APP_TOKEN")
         app_id = os.getenv("MCP_APP_ID")
 
         # 获取速率限制器
@@ -466,7 +466,8 @@ class WebSearchAgent(MCPAgent):
         if cached is not None:
             return cached
 
-        api_key = os.getenv("APP_TOKEN")
+        # api_key = os.getenv("APP_TOKEN")
+        api_key = os.getenv("MCP_APP_TOKEN") or os.getenv("APP_TOKEN")
         app_id = os.getenv("MCP_APP_ID")
         rate_limiter = get_web_search_rate_limiter()
 
