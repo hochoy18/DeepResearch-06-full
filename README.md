@@ -117,7 +117,7 @@ sh run.sh
 用途：后端服务的根地址  
 功能：提供登录认证、`/api/whoami`、`/api/models`（获取模型列表）、`/api/conversations`（会话历史）、`/api/research`（研究任务提交）与 SSE 事件流等自定义端点；研究任务由同进程 worker 执行 Agent 工作流（graph.py 定义的研究流程）
 
-> **Python 入口的差异**：不提供 LangGraph Platform 自动生成的 `/threads`、`/runs`、`/assistants` 端点（请求这些路径返回 404），也不提供 LangSmith Studio；FastAPI 应用以 `docs_url=None` 创建，`/docs` 同样不可用；前端已废弃的 `useStream` fallback 通道在该入口下不可用（主流程 `/api/research` + SSE 不受影响）。
+> **Python 入口的差异**：不提供 LangGraph Platform 自动生成的 `/threads`、`/runs`、`/assistants` 端点（登录后请求这些路径返回 404；未登录时由既有认证中间件先行拦截返回 401），也不提供 LangSmith Studio；FastAPI 应用以 `docs_url=None` 创建，`/docs` 同样不可用；前端已废弃的 `useStream` fallback 通道在该入口下不可用（主流程 `/api/research` + SSE 不受影响）。
 
 需要 Platform 端点或 Studio 可视化调试时，仍可选用 LangGraph CLI（`backend/langgraph.json` 保留）：执行 `cd backend && langgraph dev` 后，后端服务在启动时会提供三个访问链接：
 1. API: http://127.0.0.1:2024  

@@ -13,9 +13,9 @@
 
 ## 3. 集成验证
 
-- [ ] 3.1 从仓库根目录执行 `backend/.venv/bin/python backend/run.py` 启动后端；验证：`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2024/api/whoami` 返回 200，`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2024/threads` 返回 404，Ctrl+C 后进程正常退出且无 DB engine 关闭异常。
-- [ ] 3.2 在 PyCharm 以 Debug 运行 `backend/run.py`，在路由与 worker 代码设置断点并触发请求/任务；验证：调试器能停在断点处（设计 D3 的 `reload=False` 生效），且继承的 `.env` 中 `DATABASE_URL`/`REDIS_URL` 生效。
-- [ ] 3.3 回归检查既有后端测试；验证：`cd backend && .venv/bin/python -m pytest -q`（不依赖外部服务的现有用例全部通过，需外部服务的用例按现状跳过/记录），并确认 `/api/research` + SSE 主链路行为无变化。
+- [x] 3.1 从仓库根目录执行 `backend/.venv/bin/python backend/run.py` 启动后端；验证：`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2024/api/whoami` 返回 200；未登录请求 `/threads` 返回 401（既有认证中间件拦截）；以种子用户登录后请求 `/threads`、`/runs`、`/assistants` 均返回 404；Ctrl+C 后进程正常退出且无 DB engine 关闭异常。
+- [x] 3.2 在 PyCharm 以 Debug 运行 `backend/run.py`，在路由与 worker 代码设置断点并触发请求/任务；验证：调试器能停在断点处（设计 D3 的 `reload=False` 生效），且继承的 `.env` 中 `DATABASE_URL`/`REDIS_URL` 生效。
+- [x] 3.3 回归检查既有后端测试；验证：`cd backend && .venv/bin/python -m pytest -q`（不依赖外部服务的现有用例全部通过，需外部服务的用例按现状跳过/记录），并确认 `/api/research` + SSE 主链路行为无变化。
 
 ## Workflow follow-up
 
