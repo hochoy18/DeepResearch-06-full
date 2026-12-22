@@ -22,11 +22,20 @@ from agent.history import router as history_router
 @asynccontextmanager
 async def _app_lifespan(app: FastAPI):
     """应用级 lifespan：管理后台任务的启动和关闭."""
+    # checkpoint 存储（PostgreSQL）初始化：变量缺失/PG 不可达/建表失败时
+    # 异常直接冒出中止启动（fail fast，ADR-014），不捕获、不降级
+    from agent.db.checkpoint_db import close_checkpointer, init_checkpointer
+    await init_checkpointer()
     try:
         asyncio.create_task(start_worker())
     except Exception as exc:
         logger.warning(f"[TaskQueue] worker 启动失败 ({type(exc).__name__}): {exc}")
     yield
+    # 关闭 checkpoint 连接池（先于业务引擎，研究链路依赖顺序）
+    try:
+        await close_checkpointer()
+    except Exception as exc:
+        logger.warning(f"[Checkpoint] 关闭连接池时出错 ({type(exc).__name__}): {exc}")
     # 关闭数据库引擎
     try:
         from agent.db.engine import close_engine

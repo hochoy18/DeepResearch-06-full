@@ -1,7 +1,7 @@
 # ADR-004: 选择 Milvus 作为向量知识库 + Redis 搜索缓存
 
 ## 状态
-Accepted（已采纳）
+Accepted（已采纳；LangGraph checkpoint 存储已由 Redis 迁至 PostgreSQL——见 ADR-014，Milvus 向量库与 Redis 搜索缓存设计不变）
 
 ## 背景
 DeepResearch 系统每次研究都会产生大量搜索事实。随着企业内部使用积累，存在以下需求：

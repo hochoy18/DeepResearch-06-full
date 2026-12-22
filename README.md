@@ -80,7 +80,35 @@ cd frontend
 npm install
 ```
 
-**3. Run Development Servers:**
+**3. 数据库初始化（首次启动前必做）：**
+
+后端依赖同一 PostgreSQL 实例上的**两个数据库**（在 `backend/.env` 中配置）：
+
+| 环境变量 | 用途 | 缺失后果 |
+|---|---|---|
+| `DATABASE_URL` | 业务库（tenants/users/conversations/messages） | 历史/认证功能不可用 |
+| `DATABASE_CHECK_POINT_URL` | LangGraph checkpoint 库（独立数据库，如 `deepresearch_cp_v1`） | **服务启动即失败（硬失败）** |
+
+`DATABASE_CHECK_POINT_URL` 兼容 SQLAlchemy 方言前缀（`postgresql+asyncpg://` 会自动归一化）；密码含特殊字符须百分号编码（如 `pgdr#123` 写作 `pgdr%23123`）。
+
+一条命令完成全部初始化（业务建表/种子 + checkpoint 建库建表，幂等可重复执行）：
+
+```bash
+cd backend && python -m agent.db.init_db
+```
+
+账号无 CREATEDB 权限时脚本会报错并给出手工命令，此时请管理员先手工建 checkpoint 库再重跑：
+
+```bash
+createdb -h 127.0.0.1 -p 5432 -U <管理员> -O <应用账号> deepresearch_cp_v1
+# 或 SQL: CREATE DATABASE deepresearch_cp_v1 OWNER <应用账号>;
+# Docker 部署示例: docker exec <pg容器> psql -U <超级用户> -d postgres \
+#   -c "CREATE DATABASE deepresearch_cp_v1 OWNER <应用账号>"
+```
+
+（checkpoint 数据表无需手工创建：服务启动与 init_db 都会幂等执行官方 `setup()` 建表。）
+
+**4. Run Development Servers:**
 配置好相关的APIKey（可写入 `backend/.env`，或在进程中显式导出；显式环境变量优先于 `.env`）后，在仓库根目录运行以下命令启动后端服务：
 ```bash
 python backend/run.py
@@ -109,7 +137,7 @@ sh run.sh
 
 以 Debug 方式启动后，可直接在 `app.py` 路由、worker 与图节点命中断点：入口固定 `reload=False`，不会派生使断点失效的热重载子进程。需要热重载时继续使用 `run_uvicorn_backend.bat` 或 `uvicorn agent.app:app --reload`。
 
-**4. 启动后的接口**
+**5. 启动后的接口**
 
 默认通过 Python 入口（`python backend/run.py`）启动，此时后端仅提供自定义 FastAPI 应用的路由：
 
@@ -267,4 +295,4 @@ DELETE /api/conversations/{thread_id}
 
 会话不存在或非本人：`404 {"error": "会话不存在"}`。
 
-> **注意**：删除会话不会清理 Redis checkpoint（会话执行态快照），其依 7 天 TTL 自然过期；删除后同一 `thread_id` 不再可寻址，残留快照无副作用。
+> **注意**：删除会话不会清理其 checkpoint（会话执行态快照，存于 PostgreSQL checkpoint 库），checkpoint 长期保留（容量清理独立跟踪，见 ADR-014）；删除后同一 `thread_id` 不再可寻址，残留快照无副作用。

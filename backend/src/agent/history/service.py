@@ -144,7 +144,7 @@ async def delete_conversation(
     - 消息靠 FK ON DELETE CASCADE 级联删除，本层不逐条清理；
     - 不存在或非本人返回 False（routes 层统一 404，两者不可区分）；
     - 对 running 会话同样允许删除：worker 后续落库因行缺失优雅降级（设计 D8）；
-    - Redis checkpoint 不主动清理，依 7 天 TTL 自然过期（设计已接受的风险项）。
+    - checkpoint（PostgreSQL）不主动清理，长期保留（容量清理独立跟踪，ADR-014 / issue #3）。
     """
     conv = (
         await session.execute(

@@ -29,7 +29,7 @@
 - **THEN** 统一返回 404，不泄露会话是否存在
 
 ### Requirement: 会话删除
-系统 SHALL 允许用户删除本人会话，其消息 MUST 级联删除；对进行中（running）会话的删除 SHALL 被允许，执行端后续落库优雅降级；缓存中的对话检查点不主动删除（依 TTL 过期）。
+系统 SHALL 允许用户删除本人会话，其消息 MUST 级联删除；对进行中（running）会话的删除 SHALL 被允许，执行端后续落库优雅降级；删除会话 MUST NOT 删除其 checkpoint（长期保留，清理策略见 `checkpoint-storage` 能力）。
 
 #### Scenario: 删除本人会话
 - **WHEN** 用户删除本人会话
