@@ -21,4 +21,4 @@ Default five-role vocabulary (`needs-triage` / `needs-info` / `ready-for-agent` 
 
 ### Domain docs
 
-Single-context layout: `CONTEXT.md` at repo root, ADRs in `docs/架构决策ADR/`. See `docs/agents/domain.md`.
+Single-context layout: `CONTEXT.md` at repo root, ADRs in `docs/adr/`. See `docs/agents/domain.md`.

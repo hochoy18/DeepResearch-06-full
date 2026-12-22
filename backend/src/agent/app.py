@@ -3,6 +3,7 @@ import pathlib
 import json
 import asyncio
 import traceback
+import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response, Request
 from fastapi.staticfiles import StaticFiles
@@ -13,6 +14,7 @@ from agent.configuration import Configuration, load_available_models_from_env
 from agent.task_queue import enqueue_task, start_worker, read_task_events
 from agent.auth.middleware import AuthMiddleware
 from agent.auth.routes import router as auth_router
+from agent.history import router as history_router
 
 # ── 应用 lifespan（管理后台任务启动/关闭）───────────────────────────
 
@@ -41,6 +43,7 @@ app.add_middleware(AuthMiddleware)
 
 # ── 注册认证路由 ───────────────────────────────────────────────────
 app.include_router(auth_router)
+app.include_router(history_router)
 
 # ── API 路由 ─────────────────────────────────────────────────────────
 
@@ -119,6 +122,31 @@ async def log_requests(request: Request, call_next):
 
 # ── 异步研究端点（任务队列 + SSE）────────────────────────────────────
 
+async def _lookup_conversation_owner(thread_id: str) -> tuple[bool, int | None]:
+    """查询会话归属，返回 (数据库查询是否成功, owner_user_id|None).
+
+    数据库不可用时返回 (False, None)：调用方按 D8 降级语义放行，不阻断研究链路。
+    """
+    try:
+        from sqlalchemy import select
+        from agent.db.engine import get_session_factory
+        from agent.db.models import Conversation
+
+        async with get_session_factory()() as session:
+            owner = (await session.execute(
+                select(Conversation.user_id).where(
+                    Conversation.thread_id == thread_id
+                )
+            )).scalar_one_or_none()
+        return True, owner
+    except Exception as exc:
+        logger.warning(
+            f"[持久化] 会话归属校验失败，降级放行 thread_id={thread_id} "
+            f"({type(exc).__name__}): {exc}"
+        )
+        return False, None
+
+
 @app.post("/api/research")
 async def submit_research(request: Request):
     """提交研究任务，立即返回 task_id 和 SSE 流地址.
@@ -141,6 +169,37 @@ async def submit_research(request: Request):
             status_code=400,
         )
 
+    # 客户端回传 task_id 表示复用已有会话（Plan 确认 / 追问 / failed 重问）：
+    # 必须校验会话存在且归属当前用户，防止跨用户接管（M1）与删除后复活（m6）。
+    requested_task_id = (body.get("task_id") or "").strip()
+    if requested_task_id:
+        db_ok, owner_id = await _lookup_conversation_owner(requested_task_id)
+        if db_ok and owner_id != user_id:
+            return JSONResponse(
+                content={"error": "会话不存在"},
+                status_code=404,
+            )
+        task_id_to_use = requested_task_id
+    else:
+        # 新会话：服务端先生成 task_id，先落会话/human 再入队（D3 时序），
+        # 避免 worker 先于会话行落库；入队失败时补偿删除（spec：入队成功才创建）
+        task_id_to_use = str(uuid.uuid4())
+
+    # 会话持久化：upsert 会话 + 幂等落 human 消息（设计 D2/D3，ADR-013）
+    try:
+        from agent.db.persistence import persist_submit
+
+        await persist_submit(
+            user_id=user_id,
+            thread_id=task_id_to_use,
+            messages=body.get("messages", []),
+            reasoning_model=body.get("reasoning_model", ""),
+            allow_create=not requested_task_id,
+        )
+    except Exception as exc:
+        logger.warning(f"[持久化] 写入会话失败 ({type(exc).__name__}): {exc}")
+        # 写库失败不阻断任务受理（设计 D8 降级语义），响应照常返回
+
     try:
         task_id = await enqueue_task(
             messages=body.get("messages", []),
@@ -149,47 +208,24 @@ async def submit_research(request: Request):
             reasoning_model=body.get("reasoning_model", ""),
             plan_status=body.get("plan_status", "unconfirmed"),
             plan=body.get("plan", ""),
-            task_id=body.get("task_id", "")  # 前端回传则复用，否则后端生成新 UUID
+            task_id=task_id_to_use,  # 新会话为服务端生成 UUID；复用会话为客户端回传值
         )
     except Exception as exc:
         logger.error(f"[TaskQueue] 任务入队失败 ({type(exc).__name__}): {exc}")
+        if not requested_task_id:
+            # 首次提交入队失败：清理刚落的会话行，保证「入队成功才创建」
+            try:
+                from agent.db.persistence import discard_new_conversation
+                await discard_new_conversation(user_id, task_id_to_use)
+            except Exception as cleanup_exc:
+                logger.warning(
+                    f"[持久化] 清理未入队会话失败 ({type(cleanup_exc).__name__}): "
+                    f"{cleanup_exc}"
+                )
         return JSONResponse(
             content={"error": f"任务提交失败: {exc}"},
             status_code=503,
         )
-
-    # 建立用户与 task（thread）的关联
-    try:
-        from agent.db.engine import get_session_factory
-        from agent.db.models import UserThread
-        from sqlalchemy import select
-
-        # 从用户输入中提取主题摘要作为 title（取第一条 human 消息 = 用户原始问题）
-        messages = body.get("messages", [])
-        title_text = ""
-        for m in messages:
-            if m.get("type") == "human" and m.get("content", "").strip():
-                title_text = m["content"].strip()[:256]
-                break
-
-        async with get_session_factory()() as session:
-            # 检查是否已存在（同一事务内先查后插）
-            existing = await session.execute(
-                select(UserThread).where(
-                    UserThread.user_id == user_id,
-                    UserThread.thread_id == task_id,
-                )
-            )
-            if existing.scalar_one_or_none() is None:
-                session.add(UserThread(
-                    user_id=user_id,
-                    thread_id=task_id,
-                    title=title_text,
-                ))
-                await session.commit()
-    except Exception as exc:
-        logger.warning(f"[用户关联] 写入 user_threads 失败 ({type(exc).__name__}): {exc}")
-        # 不影响任务提交的响应，关联可以后续补录
 
     return JSONResponse(content={
         "task_id": task_id,
@@ -202,7 +238,14 @@ async def stream_research(task_id: str, request: Request):
     """SSE 端点：推送研究进度事件。
 
     客户端断开后可用 Last-Event-ID header 重连，不会丢失中间事件。
+    会话属于其他用户时统一 404（防越权订阅）；会话行缺失（进行中会话被删除）
+    或数据库不可用时放行，保证事件流直播不受影响（spec：删除进行中的会话）。
     """
+    user_id: int = getattr(request.state, "user_id", 0)
+    db_ok, owner_id = await _lookup_conversation_owner(task_id)
+    if db_ok and owner_id is not None and owner_id != user_id:
+        return JSONResponse(content={"error": "会话不存在"}, status_code=404)
+
     last_event_id = request.headers.get("Last-Event-ID", "0")
 
     async def event_generator():

@@ -5,10 +5,10 @@ How the engineering skills should consume this repo's domain documentation when 
 ## Before exploring, read these
 
 - **`CONTEXT.md`** at the repo root (not created yet — it is created lazily when terms actually get resolved).
-- **`docs/架构决策ADR/`**: this repo's ADRs, numbered `NNN-kebab-case.md`
-  (e.g. `001-langgraph-mcp-stack.md` … `010-robust-json-extraction.md`).
+- **`docs/adr/`**: this repo's ADRs, numbered `NNN-kebab-case.md`
+  (e.g. `001-langgraph-mcp-stack.md` … `013-conversation-persistence-write-model.md`).
   Read the ones that touch the area you're about to work in.
-  **New ADRs continue in this directory with the next number** — do not create `docs/adr/`.
+  **New ADRs continue in this directory with the next number.**
 - **`openspec/`**: this repo also uses the OpenSpec workflow (`openspec/specs/`, `openspec/changes/`);
   check there for behavioral specs before inventing new ones.
 
@@ -22,9 +22,9 @@ Single-context repo (this one):
 /
 ├── AGENTS.md
 ├── CONTEXT.md                       ← lazily created by /domain-modeling
-├── docs/架构决策ADR/                 ← ADRs live here, NOT docs/adr/
+├── docs/adr/                         ← ADRs live here
 │   ├── 001-langgraph-mcp-stack.md
-│   └── … 010-robust-json-extraction.md
+│   └── … 013-conversation-persistence-write-model.md
 ├── openspec/
 │   ├── specs/
 │   └── changes/

@@ -18,11 +18,16 @@ context: |
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.
 # This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - "开始写测试前先与用户确认测试 seam：db models / persistence 函数 / worker / HTTP API。"
+      - "每个行为任务按 TDD：先为对应 spec Scenario 写失败测试（red），再写最小实现（green）；一个 slice 一个测试，禁止横向切片（先写完所有测试再实现）。"
+      - "每完成一个任务，必须运行该任务「验证：」中的命令并确认通过、贴出关键输出；未通过不得勾选 [x]。"
+      - "每完成一个任务组（或并行流合并后）运行一次 code-review：Standards 轴对照 AGENTS.md、CONTEXT.md、docs/ 规范，Spec 轴对照 openspec/changes/<change>/specs/ 下的 delta spec；修复 findings 后再继续。"
+      - "全部任务完成后运行后端全量 pytest 与前端 npm run build，并做一次全量 code-review（main...HEAD）；通过后才可建议归档。"
+      - "实现与 spec/design 冲突或需要扩大范围时暂停并提议更新 artifacts，不静默缩窄、跳过或简化 spec 指定的行为。"
+      - "按任务组小步提交，遵循仓库 git 身份约定（hochoy18 + Co-Authored-By）。"
+  # archive:
+  #   guidance:
+  #     - "Summarize the archive outcome before finishing"
