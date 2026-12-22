@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenSpec + matt SDD 规范驱动开发 · 讨论整理</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f8fafc;
+    --panel: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #475569;
+    --faint: #64748b;
+    --blue: #2563eb;
+    --blue-bg: #eff6ff;
+    --green: #16a34a;
+    --green-bg: #f0fdf4;
+    --amber: #b45309;
+    --amber-bg: #fffbeb;
+    --violet: #6d28d9;
+    --violet-bg: #f5f3ff;
+    --slate-bg: #f1f5f9;
+    --sidebar-w: 286px;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 5px;
+    padding: 1px 6px;
+    color: #0f172a;
+    word-break: break-word;
+  }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Layout */
+  .layout { display: flex; min-height: 100vh; }
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    width: var(--sidebar-w);
+    flex: 0 0 var(--sidebar-w);
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 22px 16px 32px;
+  }
+  .sidebar .brand {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    padding: 4px 10px 2px;
+  }
+  .sidebar .brand small {
+    display: block;
+    font-weight: 500;
+    color: var(--faint);
+    font-size: 11.5px;
+    margin-top: 2px;
+  }
+  .sidebar .meta-chips { padding: 10px 10px 14px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+  .chip {
+    display: inline-block;
+    font-size: 11px;
+    font-family: var(--mono);
+    background: var(--slate-bg);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 1px 8px;
+    margin: 2px 4px 2px 0;
+  }
+  .toc { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  .toc li { margin: 0; }
+  .toc a {
+    display: block;
+    color: var(--muted);
+    padding: 5px 10px;
+    border-radius: 7px;
+    border-left: 2px solid transparent;
+    line-height: 1.45;
+  }
+  .toc a:hover { background: var(--slate-bg); text-decoration: none; color: var(--text); }
+  .toc a.active {
+    background: var(--blue-bg);
+    color: var(--blue);
+    font-weight: 600;
+    border-left-color: var(--blue);
+  }
+  .toc .sub a { padding-left: 24px; font-size: 12.5px; color: var(--faint); }
+  .toc .sub a.active { color: var(--blue); }
+
+  .content {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 36px 44px 96px;
+  }
+  header.page-head { margin-bottom: 26px; }
+  header.page-head h1 {
+    font-size: 27px;
+    line-height: 1.35;
+    margin: 0 0 10px;
+    letter-spacing: -.01em;
+  }
+  header.page-head .lede { color: var(--muted); margin: 0; font-size: 14.5px; }
+  header.page-head .meta-row { margin-top: 12px; }
+
+  section { scroll-margin-top: 20px; margin-bottom: 44px; }
+  h2 {
+    font-size: 21px;
+    margin: 0 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2 .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px; height: 26px;
+    border-radius: 7px;
+    background: var(--blue-bg);
+    color: var(--blue);
+    font-size: 13px;
+    font-weight: 700;
+    flex: 0 0 auto;
+  }
+  h3 {
+    font-size: 16.5px;
+    margin: 26px 0 10px;
+    scroll-margin-top: 20px;
+  }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin: 14px 0;
+    box-shadow: 0 1px 2px rgba(15,23,42,.03);
+  }
+  .callout {
+    border-left: 4px solid var(--blue);
+    background: var(--blue-bg);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 14px 0;
+    font-size: 14px;
+  }
+  .callout.warn { border-left-color: #d97706; background: var(--amber-bg); }
+  .callout.good { border-left-color: #16a34a; background: var(--green-bg); }
+  .callout.violet { border-left-color: #7c3aed; background: var(--violet-bg); }
+  .callout strong { font-weight: 600; }
+
+  .table-wrap { overflow-x: auto; margin: 12px 0; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 560px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12.5px; letter-spacing: .02em; white-space: nowrap; }
+  tbody tr:hover { background: #fafcff; }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .mini-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 15px;
+  }
+  .mini-card h4 { margin: 0 0 6px; font-size: 14px; }
+  .mini-card p { margin: 0; font-size: 13px; color: var(--muted); }
+
+  .tag {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 1px 9px;
+    margin-right: 4px;
+    vertical-align: 1px;
+  }
+  .tag.blue { background: var(--blue-bg); color: var(--blue); }
+  .tag.green { background: var(--green-bg); color: var(--green); }
+  .tag.amber { background: var(--amber-bg); color: var(--amber); }
+  .tag.violet { background: var(--violet-bg); color: var(--violet); }
+  .tag.slate { background: var(--slate-bg); color: var(--muted); }
+
+  /* Diagrams */
+  figure.diagram {
+    margin: 18px 0 20px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 16px 10px;
+    box-shadow: 0 1px 2px rgba(15,23,42,.03);
+  }
+  figure.diagram svg { display: block; width: 100%; height: auto; }
+  figure.diagram figcaption {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--faint);
+    text-align: center;
+  }
+  figure.diagram figcaption b { color: var(--muted); }
+
+  /* Inline SVG styles */
+  .svg-box { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.5; }
+  .svg-box.blue { fill: #eff6ff; stroke: #60a5fa; }
+  .svg-box.green { fill: #f0fdf4; stroke: #4ade80; }
+  .svg-box.amber { fill: #fffbeb; stroke: #f59e0b; }
+  .svg-box.violet { fill: #f5f3ff; stroke: #a78bfa; }
+  .svg-box.white { fill: #ffffff; stroke: #cbd5e1; }
+  .svg-box.dashed { fill: #f8fafc; stroke: #94a3b8; stroke-dasharray: 5 4; }
+  .svg-title { font-family: var(--sans); font-size: 13px; font-weight: 600; fill: #0f172a; }
+  .svg-title.sm { font-size: 11.5px; }
+  .svg-title.tiny { font-size: 10px; }
+  .svg-sub { font-family: var(--sans); font-size: 11px; fill: #475569; }
+  .svg-sub.xs { font-size: 10px; }
+  .svg-sub.mono, .svg-mono { font-family: var(--mono); font-size: 11px; fill: #334155; }
+  .svg-note { font-family: var(--sans); font-size: 11px; fill: #64748b; }
+  .svg-label { font-family: var(--sans); font-size: 10.5px; fill: #64748b; }
+  .svg-arrow { stroke: #64748b; stroke-width: 1.5; fill: none; }
+  .svg-arrow.blue { stroke: #3b82f6; }
+  .svg-arrow.green { stroke: #16a34a; }
+  .svg-arrow.amber { stroke: #d97706; }
+  .svg-arrow.violet { stroke: #7c3aed; }
+  .svg-band { fill: #f1f5f9; }
+  .svg-diamond { fill: #fffbeb; stroke: #f59e0b; stroke-width: 1.5; }
+  .svg-arrow-head { fill: #64748b; }
+  .svg-arrow-head.blue { fill: #3b82f6; }
+  .svg-arrow-head.green { fill: #16a34a; }
+  .svg-arrow-head.amber { fill: #d97706; }
+  .svg-arrow-head.violet { fill: #7c3aed; }
+
+  pre.code {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 10px;
+    padding: 13px 16px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    margin: 12px 0;
+  }
+  pre.code code { background: transparent; border: none; padding: 0; color: inherit; font-size: inherit; }
+
+  .steps { counter-reset: step; list-style: none; padding-left: 0; }
+  .steps > li {
+    position: relative;
+    padding-left: 40px;
+    margin: 14px 0;
+    counter-increment: step;
+  }
+  .steps > li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0; top: 2px;
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: var(--blue);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .steps > li strong { display: block; margin-bottom: 2px; }
+
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; font-size: 13.5px; margin: 8px 0; }
+  .kv dt { color: var(--faint); font-weight: 500; }
+  .kv dd { margin: 0; }
+
+  .qa-item { border-left: 3px solid var(--border); padding: 4px 0 4px 14px; margin: 14px 0; }
+  .qa-item .q { font-weight: 600; margin-bottom: 2px; }
+  .qa-item .a { color: var(--muted); font-size: 14px; }
+
+  .timeline { list-style: none; padding-left: 0; margin: 8px 0; }
+  .timeline li {
+    position: relative;
+    padding: 5px 0 5px 22px;
+    font-size: 13.5px;
+  }
+  .timeline li::before {
+    content: "";
+    position: absolute;
+    left: 4px; top: 13px;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #94a3b8;
+  }
+  .timeline li.latest::before { background: var(--blue); }
+  .timeline li::after {
+    content: "";
+    position: absolute;
+    left: 7.5px; top: 22px; bottom: -6px;
+    width: 1.5px;
+    background: var(--border);
+  }
+  .timeline li:last-child::after { display: none; }
+  .timeline .sha { font-family: var(--mono); font-size: 12px; color: var(--blue); margin-right: 6px; }
+
+  .footer-note {
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    color: var(--faint);
+    font-size: 12.5px;
+  }
+
+  @media (max-width: 980px) {
+    .content { padding: 24px 20px 72px; }
+    .sidebar { width: 236px; flex-basis: 236px; }
+  }
+  @media (max-width: 760px) {
+    .layout { flex-direction: column; }
+    .content { width: 100%; max-width: 100%; margin: 0; padding: 20px 16px 64px; }
+    figure.diagram { padding: 10px 8px 8px; }
+    .sidebar {
+      position: static;
+      width: 100%; flex-basis: auto; height: auto;
+      border-right: none; border-bottom: 1px solid var(--border);
+      padding: 14px 14px 12px;
+    }
+    .sidebar .meta-chips { border-bottom: none; padding-bottom: 4px; margin-bottom: 0; }
+    .toc { display: flex; flex-wrap: wrap; gap: 2px 4px; }
+    .toc .sub { display: none; }
+    .toc a { padding: 4px 8px; border-left: none; }
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .kv { grid-template-columns: 1fr; gap: 0 0; }
+    .kv dt { margin-top: 8px; }
+  }
+  @media print {
+    .sidebar { display: none; }
+    .content { max-width: none; padding: 0; }
+    figure.diagram { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <aside class="sidebar" aria-label="目录">
+    <div class="brand">
+      SDD 讨论整理
+      <small>OpenSpec × matt skills · 2026-12-22</small>
+    </div>
+    <div class="meta-chips">
+      <span class="chip">feat/conversation-persistence</span>
+      <span class="chip">add-conversation-persistence</span>
+    </div>
+    <nav>
+      <ul class="toc">
+        <li><a href="#overview">一、总览：两套 skill 家族</a></li>
+        <li><a href="#artifacts">二、OpenSpec 工件体系</a></li>
+        <li class="sub"><a href="#artifacts-roles">四个 artifact 的职责</a></li>
+        <li class="sub"><a href="#artifacts-dag">工件依赖关系</a></li>
+        <li class="sub"><a href="#artifacts-syntax">规范写法</a></li>
+        <li class="sub"><a href="#specs-lifecycle">主 spec vs delta spec</a></li>
+        <li class="sub"><a href="#change-artifacts">本次 change 工件</a></li>
+        <li><a href="#skills">三、Skills 用法明细</a></li>
+        <li class="sub"><a href="#explore-vs-grilling">explore vs grilling</a></li>
+        <li class="sub"><a href="#propose">openspec-propose</a></li>
+        <li class="sub"><a href="#apply">openspec-apply-change</a></li>
+        <li class="sub"><a href="#tdd-review">tdd / code-review</a></li>
+        <li class="sub"><a href="#implement">implement / implement-spec</a></li>
+        <li><a href="#seams">四、TDD seams 与测试架构</a></li>
+        <li><a href="#parallel">五、任务结构与并行派发</a></li>
+        <li><a href="#gates">六、质量门禁（config.yaml）</a></li>
+        <li><a href="#faq">七、关键澄清速查</a></li>
+        <li><a href="#state">八、仓库约定与当前状态</a></li>
+        <li><a href="#next">九、下一步动线</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="page-head">
+      <h1>OpenSpec + matt SDD 规范驱动开发 · 讨论整理</h1>
+      <p class="lede">围绕 OpenSpec 工件体系、<code>openspec-*</code> 与 matt skills（tdd / code-review / implement）的协作方式，以及本次 change <code>add-conversation-persistence</code> 的 TDD seams、任务拆分与多终端并行派发方案。</p>
+      <div class="meta-row">
+        <span class="chip">分支 feat/conversation-persistence</span>
+        <span class="chip">HEAD 52ed48e</span>
+        <span class="chip">22 条任务 · 全部未勾选</span>
+        <span class="chip">openspec validate 通过</span>
+      </div>
+    </header>
+
+    <!-- ============================================================ -->
+    <section id="overview">
+      <h2><span class="num">1</span>总览：两套 skill 家族</h2>
+      <p>整个 workflow 由两类 skill 协作组成：<strong>OpenSpec</strong> 负责「做什么、为什么、验收标准、任务清单」（what / why / spec / tasks）；<strong>matt skills</strong> 负责「怎么写、怎么测、怎么审」（how / quality）。二者通过 <code>config.yaml</code> 的 <code>operations.apply.guidance</code> 以及显式调用 <code>/tdd</code>、<code>/code-review</code> 缝合。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>类别</th><th>Skill</th><th>定位</th></tr>
+          </thead>
+          <tbody>
+            <tr><td rowspan="6"><span class="tag blue">OpenSpec</span>规范 / 工件驱动</td><td><code>openspec-explore</code></td><td>需求探索，不落文件（在对话记忆中对齐理解）</td></tr>
+            <tr><td><code>grilling</code></td><td>结构化追问（设计树 + frontier 轮次），形成共识</td></tr>
+            <tr><td><code>openspec-propose</code></td><td>生成计划工件：proposal / specs / design / tasks</td></tr>
+            <tr><td><code>openspec-apply-change</code></td><td>按 tasks.md 逐条实现并勾选复选框</td></tr>
+            <tr><td><code>openspec-archive-change</code></td><td>归档 change，delta 合并进主 spec</td></tr>
+            <tr><td><code>openspec-sync-specs</code></td><td>把 delta 同步进 <code>openspec/specs/</code></td></tr>
+            <tr><td rowspan="4"><span class="tag green">matt</span>实现工程质量</td><td><code>tdd</code></td><td>红 → 绿，垂直切片，先定 seam</td></tr>
+            <tr><td><code>code-review</code></td><td>双轴（Standards / Spec）并行评审</td></tr>
+            <tr><td><code>implement</code></td><td>单任务实现：/tdd → 跑测 → /code-review → commit</td></tr>
+            <tr><td><code>implement-spec</code></td><td>任务图 / 前沿，子代理 worktree 并行，draft PR，最终 code-review</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 940 205" role="img" aria-labelledby="fig1-title">
+          <title id="fig1-title">SDD 端到端流程：探索、追问、propose、apply、集成验证、归档</title>
+          <defs>
+            <marker id="arrow1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head"/>
+            </marker>
+          </defs>
+
+          <rect class="svg-band" x="13" y="14" width="446" height="24" rx="6"/>
+          <text class="svg-label" x="236" y="30" text-anchor="middle">① 规划阶段 · 只产出工件，不改业务代码</text>
+          <rect class="svg-band" x="481" y="14" width="446" height="24" rx="6"/>
+          <text class="svg-label" x="704" y="30" text-anchor="middle">② 实现 · 集成 · 归档阶段</text>
+
+          <!-- box 1 -->
+          <rect class="svg-box blue" x="13" y="52" width="134" height="84" rx="9"/>
+          <text class="svg-title sm" x="80" y="76" text-anchor="middle">openspec-explore</text>
+          <text class="svg-sub" x="80" y="96" text-anchor="middle">需求探索</text>
+          <text class="svg-sub" x="80" y="111" text-anchor="middle">（不落文件）</text>
+
+          <!-- box 2 -->
+          <rect class="svg-box blue" x="169" y="52" width="134" height="84" rx="9"/>
+          <text class="svg-title sm" x="236" y="76" text-anchor="middle">grilling</text>
+          <text class="svg-sub" x="236" y="96" text-anchor="middle">结构化追问</text>
+          <text class="svg-sub" x="236" y="111" text-anchor="middle">→ 达成共识</text>
+
+          <!-- box 3 -->
+          <rect class="svg-box blue" x="325" y="52" width="134" height="84" rx="9"/>
+          <text class="svg-title sm" x="392" y="76" text-anchor="middle">openspec-propose</text>
+          <text class="svg-sub" x="392" y="95" text-anchor="middle">生成 4 类计划工件</text>
+          <text class="svg-sub xs" x="392" y="110" text-anchor="middle">proposal · specs</text>
+          <text class="svg-sub xs" x="392" y="123" text-anchor="middle">design · tasks</text>
+
+          <!-- box 4 -->
+          <rect class="svg-box green" x="481" y="52" width="134" height="84" rx="9"/>
+          <text class="svg-title tiny" x="548" y="76" text-anchor="middle">openspec-apply-change</text>
+          <text class="svg-sub" x="548" y="96" text-anchor="middle">按 tasks 实现</text>
+          <text class="svg-sub" x="548" y="111" text-anchor="middle">TDD · code-review</text>
+
+          <!-- box 5 -->
+          <rect class="svg-box amber" x="637" y="52" width="134" height="84" rx="9"/>
+          <text class="svg-title" x="704" y="76" text-anchor="middle">集成验证 6.x</text>
+          <text class="svg-sub" x="704" y="96" text-anchor="middle">pytest · psql</text>
+          <text class="svg-sub" x="704" y="111" text-anchor="middle">npm build · 手工清单</text>
+
+          <!-- box 6 -->
+          <rect class="svg-box violet" x="793" y="52" width="134" height="84" rx="9"/>
+          <text class="svg-title sm" x="860" y="76" text-anchor="middle">archive-change</text>
+          <text class="svg-sub" x="860" y="96" text-anchor="middle">delta 合并主 spec</text>
+          <text class="svg-sub" x="860" y="111" text-anchor="middle">整个 change 归档</text>
+
+          <!-- arrows -->
+          <line class="svg-arrow blue" x1="148" y1="94" x2="165" y2="94" marker-end="url(#arrow1)"/>
+          <line class="svg-arrow blue" x1="304" y1="94" x2="321" y2="94" marker-end="url(#arrow1)"/>
+          <line class="svg-arrow blue" x1="460" y1="94" x2="477" y2="94" marker-end="url(#arrow1)"/>
+          <line class="svg-arrow green" x1="616" y1="94" x2="633" y2="94" marker-end="url(#arrow1)"/>
+          <line class="svg-arrow amber" x1="772" y1="94" x2="789" y2="94" marker-end="url(#arrow1)"/>
+
+          <text class="svg-note" x="470" y="166" text-anchor="middle">propose 产物落盘：openspec/changes/&lt;name&gt;/{proposal.md, specs/, design.md, tasks.md}；apply 读取同一批文件</text>
+          <text class="svg-note" x="470" y="188" text-anchor="middle">质量门禁：config.yaml operations.apply.guidance + /tdd + /code-review；全部任务完成并验证通过才 archive</text>
+        </svg>
+        <figcaption><b>图 1</b>　SDD 端到端流程：规划阶段只产出工件，实现阶段用 TDD 与 code-review 门禁保证质量，收尾阶段归档回主 spec</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="artifacts">
+      <h2><span class="num">2</span>OpenSpec 工件体系</h2>
+
+      <h3 id="artifacts-roles">2.1 四个 artifact 的职责</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>文件</th><th>角色</th><th>类比</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>proposal.md</code></td><td>change 的背景与边界：<code>Why</code> / <code>What Changes</code> / <code>Capabilities</code>（New、Modified）/ <code>Impact</code></td><td>立项书</td></tr>
+            <tr><td><code>specs/&lt;capability&gt;/spec.md</code></td><td><strong>delta spec</strong>：本 change 对系统行为的增量需求（<code>## ADDED Requirements</code> 等）</td><td>验收标准（增量）</td></tr>
+            <tr><td><code>design.md</code></td><td>实现设计与决策边界（D1–D14），做 / 不做</td><td>轻量 ADR</td></tr>
+            <tr><td><code>tasks.md</code></td><td>可勾选的实现步骤清单（<code>- [ ] x.y ... 验证：...</code>）</td><td>ticket 清单</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>依赖关系：</strong><code>proposal</code> 无依赖；<code>specs</code> 与 <code>design</code> 依赖 <code>proposal</code>；<code>tasks</code> 依赖 <code>specs + design</code>；<code>applyRequires: ["tasks"]</code>。用 <code>openspec status --change &lt;name&gt; --json</code> 可查看每个 artifact 的状态与 <code>requires</code> 边。
+      </div>
+
+      <h3 id="artifacts-dag">2.2 工件依赖关系</h3>
+      <figure class="diagram">
+        <svg viewBox="0 0 760 420" role="img" aria-labelledby="fig2-title">
+          <title id="fig2-title">OpenSpec 工件依赖图：proposal 指向 specs 与 design，两者指向 tasks，tasks 指向 apply</title>
+          <defs>
+            <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head"/>
+            </marker>
+          </defs>
+
+          <!-- edges -->
+          <polyline class="svg-arrow blue" points="380,70 380,100 180,100 180,130" marker-end="url(#arrow2)"/>
+          <polyline class="svg-arrow blue" points="380,70 380,100 580,100 580,130" marker-end="url(#arrow2)"/>
+          <polyline class="svg-arrow blue" points="180,188 180,220 380,220 380,250" marker-end="url(#arrow2)"/>
+          <polyline class="svg-arrow blue" points="580,188 580,220 380,220 380,250" marker-end="url(#arrow2)"/>
+          <line class="svg-arrow green" x1="380" y1="308" x2="380" y2="344" marker-end="url(#arrow2)"/>
+          <text class="svg-label" x="392" y="331">applyRequires</text>
+          <text class="svg-label" x="356" y="96" text-anchor="end">requires</text>
+          <text class="svg-label" x="404" y="96">requires</text>
+          <text class="svg-label" x="356" y="216" text-anchor="end">requires</text>
+
+          <!-- proposal -->
+          <rect class="svg-box blue" x="290" y="14" width="180" height="56" rx="9"/>
+          <text class="svg-title" x="380" y="37" text-anchor="middle">proposal.md</text>
+          <text class="svg-sub" x="380" y="53" text-anchor="middle">Why · What Changes</text>
+          <text class="svg-sub" x="380" y="66" text-anchor="middle">Capabilities · Impact</text>
+
+          <!-- specs -->
+          <rect class="svg-box blue" x="90" y="132" width="180" height="56" rx="9"/>
+          <text class="svg-title sm" x="180" y="154" text-anchor="middle">specs/&lt;cap&gt;/spec.md</text>
+          <text class="svg-sub" x="180" y="170" text-anchor="middle">delta spec（增量需求）</text>
+          <text class="svg-sub xs" x="180" y="183" text-anchor="middle">ADDED / MODIFIED / REMOVED</text>
+
+          <!-- design -->
+          <rect class="svg-box blue" x="490" y="132" width="180" height="56" rx="9"/>
+          <text class="svg-title" x="580" y="154" text-anchor="middle">design.md</text>
+          <text class="svg-sub" x="580" y="170" text-anchor="middle">实现设计 · 做 / 不做边界</text>
+          <text class="svg-sub" x="580" y="183" text-anchor="middle">决策 D1–D14</text>
+
+          <!-- tasks -->
+          <rect class="svg-box green" x="290" y="252" width="180" height="56" rx="9"/>
+          <text class="svg-title" x="380" y="274" text-anchor="middle">tasks.md</text>
+          <text class="svg-sub" x="380" y="290" text-anchor="middle">可勾选步骤 + 验证命令</text>
+          <text class="svg-sub" x="380" y="303" text-anchor="middle">6 组 · 22 条任务</text>
+
+          <!-- apply -->
+          <rect class="svg-box green" x="290" y="346" width="180" height="46" rx="9"/>
+          <text class="svg-title sm" x="380" y="366" text-anchor="middle">openspec-apply-change</text>
+          <text class="svg-sub" x="380" y="383" text-anchor="middle">逐条实现并勾选 [x]</text>
+
+          <text class="svg-note" x="380" y="413" text-anchor="middle">状态检查：openspec status --change &lt;name&gt; --json（按 requires 边判断可写顺序）</text>
+        </svg>
+        <figcaption><b>图 2</b>　工件依赖图：proposal 同时驱动 specs 与 design，两者汇入 tasks，apply 只认 tasks 为最终入口</figcaption>
+      </figure>
+
+      <h3 id="artifacts-syntax">2.3 规范写法</h3>
+      <ul>
+        <li>结构标题与 <code>SHALL</code> / <code>MUST</code> 用英文，正文用中文（<code>openspec/config.yaml</code> context：<code>Language: zh</code>；<code>All artifacts must be written in zh. Keep OpenSpec structural headings and SHALL/MUST keywords in English.</code>）。</li>
+        <li>需求用 <code>### Requirement:</code>，场景用 <code>#### Scenario:</code> + <code>- **WHEN**</code> / <code>- **THEN**</code>。</li>
+        <li>delta spec 使用 <code>## ADDED Requirements</code> / <code>MODIFIED</code> / <code>REMOVED</code> / <code>RENAMED</code>；只有<strong>新建 capability</strong> 才带 <code>## Purpose</code>。</li>
+      </ul>
+
+      <h3 id="specs-lifecycle">2.4 主 spec vs delta spec</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th></th><th><code>openspec/specs/&lt;cap&gt;/spec.md</code>（主 spec）</th><th><code>openspec/changes/&lt;change&gt;/specs/&lt;cap&gt;/spec.md</code>（delta spec）</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>含义</td><td>系统当前长期真相</td><td>本 change 的增量</td></tr>
+            <tr><td>何时生成</td><td>归档 / 同步时</td><td><code>openspec-propose</code> 时</td></tr>
+            <tr><td>谁维护</td><td>历史 change 累积</td><td>当前 change 独有</td></tr>
+            <tr><td>生命周期</td><td>永久</td><td>归档后随 change 目录整体移到 <code>openspec/changes/archive/YYYY-MM-DD-&lt;name&gt;/</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 940 250" role="img" aria-labelledby="fig3-title">
+          <title id="fig3-title">delta spec 生命周期：归档时 delta 合并进主 spec，整个 change 目录移入 archive</title>
+          <defs>
+            <marker id="arrow3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head"/>
+            </marker>
+            <marker id="arrow3v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head violet"/>
+            </marker>
+          </defs>
+
+          <rect class="svg-box" x="20" y="44" width="280" height="152" rx="10"/>
+          <text class="svg-title" x="160" y="66" text-anchor="middle">changes/&lt;change&gt;/（计划期）</text>
+          <rect class="svg-box white" x="32" y="78" width="256" height="106" rx="7"/>
+          <text class="svg-mono" x="46" y="100">proposal.md</text>
+          <text class="svg-mono" x="46" y="120">design.md</text>
+          <text class="svg-mono" x="46" y="140">tasks.md</text>
+          <text class="svg-mono" x="46" y="160">specs/&lt;capability&gt;/spec.md（delta）</text>
+
+          <line class="svg-arrow violet" x1="300" y1="120" x2="520" y2="120" marker-end="url(#arrow3v)"/>
+          <text class="svg-title sm" x="410" y="108" text-anchor="middle">归档 archive-change</text>
+          <text class="svg-label" x="410" y="138" text-anchor="middle">合并 delta → 主 spec</text>
+
+          <polyline class="svg-arrow violet" points="524,120 534,120 534,70 542,70" marker-end="url(#arrow3v)"/>
+          <polyline class="svg-arrow violet" points="524,120 534,120 534,170 542,170" marker-end="url(#arrow3v)"/>
+
+          <rect class="svg-box violet" x="544" y="32" width="376" height="76" rx="10"/>
+          <text class="svg-title sm" x="560" y="55">openspec/specs/&lt;capability&gt;/spec.md</text>
+          <text class="svg-sub" x="560" y="74">delta 合并为长期真相（是唯一进入 specs/ 的部分）</text>
+          <text class="svg-sub" x="560" y="90">后续 change 的 Modified Capabilities 指向这里</text>
+
+          <rect class="svg-box" x="544" y="132" width="376" height="76" rx="10"/>
+          <text class="svg-title sm" x="560" y="154">openspec/changes/archive/YYYY-MM-DD-&lt;name&gt;/</text>
+          <text class="svg-sub" x="560" y="173">整个 change 目录整体移入 archive/</text>
+          <text class="svg-sub" x="560" y="189">proposal / design / tasks 不进 openspec/specs/</text>
+
+          <text class="svg-note" x="470" y="236" text-anchor="middle">proposal.md 的 Modified Capabilities 指向 openspec/specs/ 中已存在的主 spec；本 change 的 specs/ 为空，故为「无」</text>
+        </svg>
+        <figcaption><b>图 3</b>　delta → 主 spec 的归档生命周期：只有 delta spec 会合并进 <code>openspec/specs/</code>，整个 change 目录整体移入 archive</figcaption>
+      </figure>
+
+      <h3 id="change-artifacts">2.5 本次 change 工件（已生成，<code>openspec validate</code> 通过）</h3>
+      <div class="grid-2">
+        <div class="mini-card">
+          <h4><span class="tag blue">New</span> conversation-persistence</h4>
+          <p>会话与消息持久化：会话创建与归属、用户消息幂等落库、AI 最终消息落库与标识对齐、Plan 消息持久化、会话状态机、数据库故障降级、租户与用户模型。</p>
+        </div>
+        <div class="mini-card">
+          <h4><span class="tag blue">New</span> conversation-history</h4>
+          <p>会话历史查询与浏览：会话列表、历史消息、会话删除、前端会话侧栏、历史会话加载与继续追问、刷新恢复与进行中续播。</p>
+        </div>
+      </div>
+
+      <p style="margin-top:14px"><strong>design 关键决策（D1–D14）：</strong></p>
+      <ul>
+        <li>D1 重建不做 Alembic；D2 唯一约束 + 先查后插幂等；D3 worker 先落库再发事件；D4 plan 气泡也落库；D5 AI 消息 id 对齐 checkpoint（<code>aget_state</code>）；D6 <code>thread_id</code> 主键；D7 <code>tenant_id</code> 冗余；D8 写库失败不阻断研究链路；D9 <code>meta=Column("metadata", JSONB with_variant JSON/sqlite)</code>；D10 前端计数器恢复；D11 重连按 id 去重；D12 历史 API 404 语义 + 分页默认 50 上限 100；D13 <code>sessionStorage dr_active_thread</code>；D14 SQLite + aiosqlite 内存测试 + <code>PRAGMA foreign_keys=ON</code>。</li>
+        <li><strong>生成依据：</strong>工件是在 grilling 达成共识后，由 agent 显式调用 <code>openspec-propose</code>（Skill tool call）生成，输入是 plan 文件 + 代码探索 + 用户确认。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="skills">
+      <h2><span class="num">3</span>Skills 用法明细</h2>
+
+      <h3 id="explore-vs-grilling">3.1 <code>openspec-explore</code> vs <code>grilling</code></h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th></th><th><code>openspec-explore</code></th><th><code>grilling</code></th></tr>
+          </thead>
+          <tbody>
+            <tr><td>形态</td><td>开放式思考伙伴，在对话记忆里对齐理解</td><td>结构化追问（设计树 + frontier 轮次）</td></tr>
+            <tr><td>输出</td><td>默认<strong>不生成文件</strong>，只有用户明确要求「记录」才落盘</td><td>编号问题，每题带推荐答案</td></tr>
+            <tr><td>目的</td><td>理解需求与代码现状，形成共识</td><td>把模糊需求逼成明确决策</td></tr>
+            <tr><td>与 propose 关系</td><td>前置探索</td><td>前置共识；之后接 propose</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>两者都会结合代码探索，区别是「发散对话」vs「收敛问答」：explore 是<strong>思考伙伴</strong>，grilling 是<strong>审问式收敛</strong>。</p>
+
+      <h3 id="propose">3.2 <code>openspec-propose</code></h3>
+      <ul>
+        <li><strong>规划边界：</strong>只创建工件，不改业务代码；工件完成即停，等用户新指令才进入 apply。</li>
+        <li>步骤：检查 OpenSpec root → <code>openspec new change &lt;name&gt;</code> → <code>openspec status --change</code> 得构建顺序 → 按依赖顺序对每个 artifact 跑 <code>openspec instructions &lt;artifact&gt; --change &lt;name&gt; --json</code> → 按它的 template / instruction 写文件 → 直到所有 artifact 完成。</li>
+        <li>写之前必须读已有依赖工件 + 读代码 / 配置 / 文档，避免凭空规划；区分「观察到的行为」与「假设 / 提议」。</li>
+      </ul>
+
+      <h3 id="apply">3.3 <code>openspec-apply-change</code></h3>
+      <p>调用：<code>/openspec-apply-change add-conversation-persistence</code>（省略参数则从上下文推断，或自动选唯一 active change）。它是「按 <code>tasks.md</code> 逐条实现并勾选复选框」的执行器。</p>
+
+      <ol>
+        <li><code>openspec status --change &lt;name&gt; --json</code>：看 schema 与路径。</li>
+        <li><code>openspec instructions apply --change &lt;name&gt; --json</code>：拿到 <code>contextFiles</code>、进度、每条任务的 <code>sourcePath</code> / <code>line</code>、<code>context</code>、<code>operationGuidance</code>。</li>
+        <li>读全部 <code>contextFiles</code>（proposal、specs、design、tasks）。</li>
+        <li>展示进度 N/M。</li>
+        <li>逐条实现：只做任务范围内最小改动 → 编辑前核对 <code>sourcePath:line</code> 复选框仍匹配（否则刷新行号）→ 实现并验证通过后把 <code>- [ ]</code> 改为 <code>- [x]</code> → 重跑 <code>openspec instructions apply</code> 确认进度推进。</li>
+        <li>暂停条件：任务不清、发现设计问题、需要超范围 / 缩窄 / 跳过 spec 行为、报错阻塞、用户中断。</li>
+      </ol>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 940 240" role="img" aria-labelledby="fig6-title">
+          <title id="fig6-title">openspec-apply-change 任务循环：读指令、取任务、TDD、验证、勾选，未通过则修复不勾选</title>
+          <defs>
+            <marker id="arrow6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head"/>
+            </marker>
+            <marker id="arrow6a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head amber"/>
+            </marker>
+            <marker id="arrow6g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head green"/>
+            </marker>
+          </defs>
+
+          <!-- Row 1 -->
+          <rect class="svg-box blue" x="16" y="26" width="176" height="58" rx="9"/>
+          <text class="svg-title sm" x="104" y="47" text-anchor="middle">读取 instructions</text>
+          <text class="svg-sub xs" x="104" y="63" text-anchor="middle">contextFiles 与行号</text>
+          <text class="svg-sub xs" x="104" y="76" text-anchor="middle">operationGuidance</text>
+
+          <rect class="svg-box" x="212" y="26" width="150" height="58" rx="9"/>
+          <text class="svg-title sm" x="287" y="52" text-anchor="middle">取待办任务</text>
+          <text class="svg-sub xs" x="287" y="69" text-anchor="middle">核对复选框仍匹配</text>
+
+          <rect class="svg-box green" x="382" y="26" width="180" height="58" rx="9"/>
+          <text class="svg-title sm" x="472" y="52" text-anchor="middle">TDD：红 → 绿</text>
+          <text class="svg-sub xs" x="472" y="69" text-anchor="middle">垂直切片 · 一个 slice 一个测试</text>
+
+          <rect class="svg-box" x="582" y="26" width="150" height="58" rx="9"/>
+          <text class="svg-title sm" x="657" y="52" text-anchor="middle">运行任务「验证：」</text>
+          <text class="svg-sub xs" x="657" y="69" text-anchor="middle">贴关键输出 + 退出码</text>
+
+          <polygon class="svg-diamond" points="862,22 906,55 862,88 818,55"/>
+          <text class="svg-title sm" x="862" y="59" text-anchor="middle">通过？</text>
+
+          <line class="svg-arrow" x1="192" y1="55" x2="210" y2="55" marker-end="url(#arrow6)"/>
+          <line class="svg-arrow" x1="362" y1="55" x2="380" y2="55" marker-end="url(#arrow6)"/>
+          <line class="svg-arrow green" x1="562" y1="55" x2="580" y2="55" marker-end="url(#arrow6g)"/>
+          <line class="svg-arrow" x1="732" y1="55" x2="816" y2="55" marker-end="url(#arrow6)"/>
+
+          <!-- Row 2 -->
+          <rect class="svg-box green" x="582" y="170" width="160" height="58" rx="9"/>
+          <text class="svg-title sm" x="662" y="192" text-anchor="middle">勾 [x] + 重跑 instructions</text>
+          <text class="svg-sub xs" x="662" y="209" text-anchor="middle">确认进度推进</text>
+
+          <rect class="svg-box blue" x="330" y="170" width="210" height="58" rx="9"/>
+          <text class="svg-title sm" x="435" y="190" text-anchor="middle">组完成 → code-review</text>
+          <text class="svg-sub xs" x="435" y="205" text-anchor="middle">Standards 轴 + Spec 轴</text>
+          <text class="svg-sub xs" x="435" y="219" text-anchor="middle">修复 findings 后再继续</text>
+
+          <rect class="svg-box violet" x="30" y="170" width="260" height="58" rx="9"/>
+          <text class="svg-title sm" x="160" y="190" text-anchor="middle">全部任务完成 → 全量验证</text>
+          <text class="svg-sub xs" x="160" y="205" text-anchor="middle">pytest · npm run build</text>
+          <text class="svg-sub xs" x="160" y="219" text-anchor="middle">全量 code-review → 建议归档</text>
+
+          <rect class="svg-box amber" x="780" y="170" width="140" height="58" rx="9"/>
+          <text class="svg-title sm" x="850" y="192" text-anchor="middle">未通过 → 修复</text>
+          <text class="svg-sub xs" x="850" y="209" text-anchor="middle">不得勾选 [x]</text>
+
+          <!-- pass: diamond bottom -> E -->
+          <polyline class="svg-arrow green" points="862,88 862,132 662,132 662,168" marker-end="url(#arrow6g)"/>
+          <text class="svg-label" x="742" y="126" text-anchor="middle">是</text>
+          <!-- fail: diamond right -> H -->
+          <polyline class="svg-arrow amber" points="906,55 934,55 934,199 922,199" marker-end="url(#arrow6a)"/>
+          <text class="svg-label" x="916" y="118" text-anchor="middle">否</text>
+          <!-- H -> back to D bottom -->
+          <polyline class="svg-arrow amber" points="780,199 720,199 720,84" marker-end="url(#arrow6a)"/>
+          <!-- E -> F -->
+          <line class="svg-arrow green" x1="582" y1="199" x2="542" y2="199" marker-end="url(#arrow6g)"/>
+          <!-- F -> G -->
+          <line class="svg-arrow blue" x1="330" y1="199" x2="292" y2="199" marker-end="url(#arrow6)"/>
+          <!-- F -> loop back to B -->
+          <polyline class="svg-arrow blue" points="435,170 435,118 287,118 287,86" marker-end="url(#arrow6)"/>
+          <text class="svg-label" x="447" y="114">下一任务 / 下一组</text>
+        </svg>
+        <figcaption><b>图 4</b>　<code>openspec-apply-change</code> 的单任务循环与质量门禁：验证未通过不得勾选；组完成后必须双轴 code-review</figcaption>
+      </figure>
+
+      <div class="callout warn">
+        <strong>它本身不含</strong> TDD、跑测试、code review、commit。靠两条路补齐：<code>config.yaml</code> 的 <code>operations.apply.guidance</code>（以 <code>operationGuidance</code> 注入上下文），或显式调用 <code>/tdd</code>、<code>/code-review</code>。
+      </div>
+      <div class="callout violet">
+        <strong>注意：</strong>apply 会一路做到全部任务完成才停。只想做任务组 1 时，prompt 里明确说「只做任务组 1（1.1–1.4），完成后停下」，避免和并行派发冲突。
+      </div>
+
+      <h3 id="tdd-review">3.4 <code>tdd</code> 与 <code>code-review</code></h3>
+      <div class="grid-2">
+        <div class="mini-card">
+          <h4><span class="tag green">tdd</span></h4>
+          <p>红 → 绿 → 重构；<strong>垂直切片</strong>（一个行为一个测试一个实现）；测试 seam 必须事先和用户约定。</p>
+          <p style="margin-top:6px"><strong>反模式：</strong>与实现耦合的测试、同义反复测试、横向切片（先写完所有测试再实现）。</p>
+        </div>
+        <div class="mini-card">
+          <h4><span class="tag amber">code-review</span></h4>
+          <p>两个并行子代理、两个轴：<strong>Standards</strong>（Fowler smell 基线 + 仓库规范 AGENTS.md / CONTEXT.md / docs/）与 <strong>Spec</strong>（对照 originating spec，即 <code>openspec/changes/&lt;change&gt;/specs/</code> 下的 delta spec）。</p>
+          <p style="margin-top:6px">固定点 diff：<code>git diff &lt;fixed-point&gt;...HEAD</code>，避免评审目标随会话变化。</p>
+        </div>
+      </div>
+
+      <h3 id="implement">3.5 <code>implement</code> 与 <code>implement-spec</code>（matt）</h3>
+      <ul>
+        <li><strong><code>implement</code></strong>：单任务实现闭环——在预先约定的 seam 上用 <code>/tdd</code> → 频繁 typecheck + 跑单测文件，最后全量 → <code>/code-review</code> → commit。</li>
+        <li><strong><code>implement-spec</code></strong>：多任务版本——读任务图找 frontier → 给实现子代理派发（各自 worktree）→ draft PR → 最终 <code>/code-review</code>。本仓库改用<strong>共享工作区 + 3 终端 dispatch 派发</strong>的轻量方案（见第五节）。</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="seams">
+      <h2><span class="num">4</span>TDD seams 与测试架构</h2>
+      <p><strong>seam（接缝）</strong>就是「在哪一层写测试 / 在哪里替换依赖」的边界约定——先定好再写代码，测试才不会和实现耦合。本次 change 已约定 4 个 backend seam；前端因无测试框架，不进入 TDD。</p>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 960 400" role="img" aria-labelledby="fig4-title">
+          <title id="fig4-title">测试 seams 分层：HTTP API、worker、持久化函数、DB 模型四层及对应测试文件</title>
+          <defs>
+            <marker id="arrow4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head"/>
+            </marker>
+          </defs>
+
+          <text class="svg-label" x="632" y="14">对应测试文件</text>
+
+          <!-- Layer 4 (top) -->
+          <rect class="svg-box blue" x="50" y="20" width="560" height="60" rx="9"/>
+          <text class="svg-title" x="66" y="44">④ HTTP API 层</text>
+          <text class="svg-sub" x="66" y="63">TestClient + monkeypatch 认证；history factory → sqlite</text>
+          <text class="svg-mono" x="632" y="48">test_history_api.py</text>
+          <text class="svg-mono" x="632" y="64">test_research_persist_flow.py</text>
+
+          <!-- Layer 3 -->
+          <rect class="svg-box green" x="50" y="100" width="560" height="60" rx="9"/>
+          <text class="svg-title" x="66" y="124">③ worker 行为层</text>
+          <text class="svg-sub" x="66" y="143">_process_one_task：假图 astream 事件 + mock redis</text>
+          <text class="svg-mono" x="632" y="128">test_task_queue.py</text>
+
+          <!-- Layer 2 -->
+          <rect class="svg-box green" x="50" y="180" width="560" height="60" rx="9"/>
+          <text class="svg-title" x="66" y="204">② 持久化函数层</text>
+          <text class="svg-sub" x="66" y="223">persist_submit / persist_ai_message / mark_conversation_status</text>
+          <text class="svg-mono" x="632" y="208">test_persistence.py</text>
+
+          <!-- Layer 1 (bottom) -->
+          <rect class="svg-box" x="50" y="260" width="560" height="60" rx="9"/>
+          <text class="svg-title" x="66" y="284">① DB 模型层</text>
+          <text class="svg-sub" x="66" y="303">SQLAlchemy models + sqlite_factory（内存库 · StaticPool · PRAGMA foreign_keys=ON）</text>
+          <text class="svg-mono" x="632" y="288">test_db_models.py</text>
+
+          <!-- call direction arrow -->
+          <line class="svg-arrow" x1="30" y1="310" x2="30" y2="46" marker-end="url(#arrow4)"/>
+          <text class="svg-label" transform="rotate(-90 15 180)" x="15" y="180" text-anchor="middle">调用 / 集成方向</text>
+
+          <!-- frontend note -->
+          <rect class="svg-box dashed" x="50" y="340" width="870" height="40" rx="9"/>
+          <text class="svg-sub" x="485" y="365" text-anchor="middle">前端（不进 TDD）：npm run build（tsc -b &amp;&amp; vite build）+ 手工检查清单</text>
+        </svg>
+        <figcaption><b>图 5</b>　四个测试 seam 与对应测试文件：上层集成覆盖下层，<code>sqlite_factory</code> 是所有后端测试的共用底座</figcaption>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>#</th><th>Seam</th><th>测试方式</th><th>覆盖任务</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>DB 模型层</td><td>SQLAlchemy models + <code>sqlite_factory</code> fixture（内存库、StaticPool、<code>PRAGMA foreign_keys=ON</code>、<code>create_all</code>）</td><td>1.4 <code>test_db_models.py</code></td></tr>
+            <tr><td>2</td><td>持久化函数层</td><td><code>persist_submit</code> / <code>persist_ai_message</code> / <code>mark_conversation_status</code></td><td>2.4 <code>test_persistence.py</code></td></tr>
+            <tr><td>3</td><td>worker 行为层</td><td><code>_process_one_task</code> + 假图（astream 产出）+ mock redis</td><td>2.6 <code>test_task_queue.py</code></td></tr>
+            <tr><td>4</td><td>HTTP API 层</td><td>FastAPI TestClient + monkeypatch 认证（<code>get_session</code>）+ history 取 sqlite factory</td><td>2.5 <code>test_research_persist_flow.py</code>、3.3 <code>test_history_api.py</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>这 4 个 seam 就是 <code>config.yaml</code> guidance 第 1 条要求「开工前与用户确认」的对象；前端不进 TDD，验证方式为 <code>npm run build</code> + 手工清单。</p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="parallel">
+      <h2><span class="num">5</span>任务结构与并行派发</h2>
+
+      <h3>5.1 tasks.md 六组（共 22 条）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>组</th><th>任务</th><th>执行者</th><th>内容</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>1. 数据模型与建表</strong>（地基）</td><td>1.1–1.4</td><td>主会话</td><td>1.1 重写 <code>backend/src/agent/db/models.py</code>（四表）；1.2 重构 <code>backend/src/agent/db/init_db.py</code>（索引 / <code>--drop</code> / <code>seed_defaults</code>）；1.3 <code>backend/pyproject.toml</code> 加 <code>aiosqlite</code> + <code>backend/test/conftest.py</code> 的 <code>sqlite_factory</code>；1.4 新增 <code>backend/test/test_db_models.py</code></td></tr>
+            <tr><td><strong>2. 持久化层与写入点</strong></td><td>2.1–2.6</td><td>终端 A（B2）</td><td><code>persistence.py</code> 新增；<code>app.py</code> submit 替换；<code>task_queue.py</code> worker 落库；<code>test_persistence.py</code>、<code>test_research_persist_flow.py</code>、<code>test_task_queue.py</code> 追加</td></tr>
+            <tr><td><strong>3. 历史查询 API</strong></td><td>3.1、3.3、3.4（3.2 留集成）</td><td>终端 B（B3）</td><td><code>history/{__init__,service,routes}.py</code>；<code>test_history_api.py</code>；README API 段</td></tr>
+            <tr><td><strong>4. 前端数据层与 hook</strong></td><td>4.1–4.2</td><td>终端 C（F）</td><td><code>frontend/src/lib/conversations.ts</code>；<code>useResearchStream.ts</code> 改造</td></tr>
+            <tr><td><strong>5. 前端侧栏与集成</strong></td><td>5.1–5.2</td><td>终端 C（F）</td><td><code>ConversationSidebar.tsx</code>；<code>App.tsx</code></td></tr>
+            <tr><td><strong>6. 集成验证</strong></td><td>6.1–6.4</td><td>主会话</td><td>全量 pytest、<code>init_db --drop</code> + psql、<code>npm run build</code>、手工清单</td></tr>
+            <tr><td><strong>Workflow follow-up</strong></td><td>—</td><td>主会话</td><td>archive → ADR-013 Accepted → push + PR；不开 GitHub issue；不碰 <code>docs/项目工作量.md</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.2 并行方案（<code>dispatch/</code> 派发包，已提交）</h3>
+      <p>顺序：主会话先完成并提交组 1（地基）→ 再开 3 个终端并行 A = B2、B = B3、C = F → 主会话集成（3.2 注册 router、6.x、勾选任务）。</p>
+
+      <figure class="diagram">
+        <svg viewBox="0 0 940 425" role="img" aria-labelledby="fig5-title">
+          <title id="fig5-title">并行派发：主会话地基后三终端并行，再汇合到主会话集成、code-review、归档与 push/PR</title>
+          <defs>
+            <marker id="arrow5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head"/>
+            </marker>
+            <marker id="arrow5g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="svg-arrow-head green"/>
+            </marker>
+          </defs>
+
+          <!-- foundation -->
+          <rect class="svg-box blue" x="290" y="14" width="360" height="56" rx="9"/>
+          <text class="svg-title" x="470" y="37" text-anchor="middle">主会话 · 任务组 1 地基（1.1–1.4）</text>
+          <text class="svg-sub" x="470" y="55" text-anchor="middle">models / init_db / aiosqlite fixture / test_db_models → 验证后提交</text>
+
+          <!-- fan out -->
+          <polyline class="svg-arrow blue" points="470,70 470,92 165,92 165,108" marker-end="url(#arrow5)"/>
+          <line class="svg-arrow blue" x1="470" y1="92" x2="470" y2="108" marker-end="url(#arrow5)"/>
+          <polyline class="svg-arrow blue" points="470,92 775,92 775,108" marker-end="url(#arrow5)"/>
+
+          <!-- terminals -->
+          <rect class="svg-box green" x="30" y="110" width="270" height="80" rx="9"/>
+          <text class="svg-title" x="165" y="134" text-anchor="middle">终端 A · B2</text>
+          <text class="svg-sub" x="165" y="153" text-anchor="middle">2.1–2.6 持久化层与写入点</text>
+          <text class="svg-sub" x="165" y="170" text-anchor="middle">persistence / app / task_queue / 测试</text>
+
+          <rect class="svg-box green" x="335" y="110" width="270" height="80" rx="9"/>
+          <text class="svg-title" x="470" y="134" text-anchor="middle">终端 B · B3</text>
+          <text class="svg-sub" x="470" y="153" text-anchor="middle">3.1 · 3.3 · 3.4 历史查询 API</text>
+          <text class="svg-sub" x="470" y="170" text-anchor="middle">history 包 / test_history_api / README</text>
+
+          <rect class="svg-box green" x="640" y="110" width="270" height="80" rx="9"/>
+          <text class="svg-title" x="775" y="134" text-anchor="middle">终端 C · F</text>
+          <text class="svg-sub" x="775" y="153" text-anchor="middle">4.1–4.2 · 5.1–5.2 前端</text>
+          <text class="svg-sub" x="775" y="170" text-anchor="middle">conversations / useResearchStream / 侧栏</text>
+
+          <!-- fan in -->
+          <polyline class="svg-arrow blue" points="165,190 165,212 470,212 470,226" marker-end="url(#arrow5)"/>
+          <polyline class="svg-arrow blue" points="775,190 775,212 470,212"/>
+          <line class="svg-arrow blue" x1="470" y1="190" x2="470" y2="226" marker-end="url(#arrow5)"/>
+
+          <!-- integration -->
+          <rect class="svg-box amber" x="130" y="230" width="680" height="62" rx="9"/>
+          <text class="svg-title" x="470" y="252" text-anchor="middle">主会话集成（3.2 + 6.x）</text>
+          <text class="svg-sub" x="470" y="271" text-anchor="middle">3.2 注册 history router → 6.1 全量 pytest → 6.2 init_db --drop + psql</text>
+          <text class="svg-sub" x="470" y="287" text-anchor="middle">6.3 npm run build → 6.4 手工清单 → 勾选 tasks.md</text>
+
+          <!-- split to review / archive -->
+          <polyline class="svg-arrow amber" points="470,292 470,304 290,304 290,314" marker-end="url(#arrow5)"/>
+          <polyline class="svg-arrow amber" points="470,304 650,304 650,314" marker-end="url(#arrow5)"/>
+
+          <!-- review -->
+          <rect class="svg-box amber" x="130" y="318" width="320" height="56" rx="9"/>
+          <text class="svg-title sm" x="290" y="340" text-anchor="middle">code-review（main...HEAD）</text>
+          <text class="svg-sub" x="290" y="358" text-anchor="middle">Standards 轴 + Spec 轴 → 修复 findings</text>
+
+          <!-- archive -->
+          <rect class="svg-box violet" x="490" y="318" width="320" height="56" rx="9"/>
+          <text class="svg-title sm" x="650" y="340" text-anchor="middle">archive-change + ADR-013</text>
+          <text class="svg-sub" x="650" y="358" text-anchor="middle">ADR Accepted → push + PR</text>
+
+          <line class="svg-arrow amber" x1="450" y1="346" x2="486" y2="346" marker-end="url(#arrow5)"/>
+          <text class="svg-label" x="468" y="338" text-anchor="middle">通过</text>
+
+          <text class="svg-note" x="470" y="404" text-anchor="middle">并发纪律：同一工作目录 / 分支；git 仅 status/log/diff + 显式 git add + commit；禁止 add -A / push / stash / 切分支 / rebase / reset；openspec/** 仅主会话写</text>
+        </svg>
+        <figcaption><b>图 6</b>　并行派发流程：地基先行，三终端按文件归属隔离并行，汇合后由主会话集成并走 review / 归档门禁</figcaption>
+      </figure>
+
+      <div class="callout">
+        <strong>并发纪律（<code>dispatch/README.md</code>）：</strong>
+        <ul>
+          <li>同一工作目录、同一分支 <code>feat/conversation-persistence</code>，不用 worktree。</li>
+          <li>文件归属矩阵：每个终端只改自己名下的文件；<code>openspec/**</code>、<code>docs/**</code>、<code>CONTEXT.md</code> <strong>只有主会话可写</strong>。</li>
+          <li>git 只允许 <code>status/log/diff</code>、显式路径 <code>git add</code>、<code>git commit</code>；禁止 <code>git add -A</code> / <code>.</code>、<code>commit -a</code>、<code>push</code>、<code>stash</code>、<code>clean</code>、<code>checkout -- &lt;file&gt;</code>、切分支、rebase、reset；遇 <code>index.lock</code> 等 2s 重试一次。</li>
+          <li>只跑自己的测试，不跑全量 pytest（防互相干扰）。</li>
+          <li>commit 格式：中文 conventional + 尾行 <code>Co-Authored-By: Claude Code &lt;noreply@anthropic.com&gt;</code>。</li>
+        </ul>
+      </div>
+
+      <p><strong>三个终端开工前检查：</strong></p>
+<pre class="code"><code>git branch --show-current     # 期望：feat/conversation-persistence
+git log --oneline -3          # 能看到地基 commit
+python -c "from agent.db.models import Base; print(sorted(Base.metadata.tables))"
+# 期望输出：['conversations', 'messages', 'tenants', 'users']</code></pre>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="gates">
+      <h2><span class="num">6</span>质量门禁（<code>config.yaml</code>）</h2>
+      <p>已写入并提交（<code>52ed48e</code>），<code>openspec instructions apply --json</code> 的 <code>operationGuidance</code> 会返回这 7 条：</p>
+      <div class="card">
+        <ol>
+          <li>写测试前先确认测试 seam（db models / persistence / worker / HTTP API）。</li>
+          <li>每任务按 TDD：先失败测试（red）再最小实现（green）；一个 slice 一个测试，禁止横向切片。</li>
+          <li>每任务必须跑「验证：」命令并贴关键输出；未通过不得勾 <code>[x]</code>。</li>
+          <li>每完成一个任务组（或并行流合并后）跑一次 code-review（Standards + Spec 双轴）；修复 findings 再继续。</li>
+          <li>全部完成后跑后端全量 pytest + 前端 <code>npm run build</code>，并做一次全量 code-review（<code>main...HEAD</code>）；通过才建议归档。</li>
+          <li>与 spec / design 冲突或需扩范围时暂停并提议更新 artifacts，不静默缩窄 / 跳过 / 简化。</li>
+          <li>按任务组小步提交，遵守仓库 git 身份（hochoy18 + Co-Authored-By）。</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="faq">
+      <h2><span class="num">7</span>关键澄清速查</h2>
+
+      <div class="qa-item">
+        <div class="q">Q：<code>openspec-propose</code> 是显式还是隐式调用的？</div>
+        <div class="a">A：本次是<strong>显式</strong>调用——grilling 达成共识、用户确认「确认，开工」后，agent 用 Skill tool 调用 <code>openspec-propose</code> 生成 5 个产物文件（proposal、design、tasks、2 个 delta spec）。</div>
+      </div>
+      <div class="qa-item">
+        <div class="q">Q：<code>openspec-explore</code> 和 <code>grilling</code> 功能类似？</div>
+        <div class="a">A：都结合代码探索需求，但 explore 是「无文件产物、在会话记忆里对齐」的思考伙伴；grilling 是「设计树 + 编号问题 + 推荐答案」的收敛式追问。</div>
+      </div>
+      <div class="qa-item">
+        <div class="q">Q：proposal.md 的 Modified Capabilities 是干什么的？</div>
+        <div class="a">A：指向本 change 要修改的<strong>既有主 spec</strong>（<code>openspec/specs/</code> 中已存在的能力）；当前 <code>openspec/specs/</code> 为空，所以本 change 是「无」。</div>
+      </div>
+      <div class="qa-item">
+        <div class="q">Q：<code>openspec/changes/&lt;change&gt;/specs/</code> 和 <code>openspec/specs/</code> 的区别？</div>
+        <div class="a">A：前者是 change 级 delta（propose 时生成，归档时合并后随 change 移入 archive）；后者是长期真相（归档 / sync-specs 时才写入）。proposal、design、tasks 永远不进入 <code>openspec/specs/</code>。</div>
+      </div>
+      <div class="qa-item">
+        <div class="q">Q：seams 就是 TDD 的覆盖范围吗？</div>
+        <div class="a">A：可以这么理解——4 个 seam（DB 模型层 / 持久化函数层 / worker 行为层 / HTTP API 层）界定了后端测试写在哪几层、各自替身怎么搭；前端不在 TDD 范围，用 build + 手工清单验证。</div>
+      </div>
+      <div class="qa-item">
+        <div class="q">Q：任务组 1（1.1–1.4）的内容写在哪里？</div>
+        <div class="a">A：任务描述在 <code>openspec/changes/add-conversation-persistence/tasks.md</code> 第 3–8 行 <code>## 1. 数据模型与建表</code>；依据是 <code>design.md</code> D1 / D9 / D14 与 delta spec 的「租户与用户模型」等 Requirement；完成标记改回同一个任务的 `- [ ]` → `- [x]`，且由主会话独占写入。</div>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="state">
+      <h2><span class="num">8</span>仓库约定与当前状态</h2>
+
+      <dl class="kv">
+        <dt>Git 身份</dt>
+        <dd>local <code>hochoy18</code> / <code>hochoy18@sina.com</code>（全局是 <code>hochoy</code>，不要改全局）；commit 尾行 <code>Co-Authored-By: Claude Code &lt;noreply@anthropic.com&gt;</code>；PR 尾行 <code>🤖 Generated with [Claude Code](https://claude.com/claude-code)</code></dd>
+        <dt>文档约定</dt>
+        <dd><code>CONTEXT.md</code>（术语表）在根目录；ADR 在 <code>docs/adr/</code>；本次写模型决策为 ADR-013（当前 Proposed，归档时改 Accepted）；领域文档约定见 <code>docs/agents/domain.md</code></dd>
+        <dt>分支 / 提交</dt>
+        <dd>分支 <code>feat/conversation-persistence</code>，当前 HEAD <code>52ed48e</code>，工作区干净</dd>
+        <dt>当前进度</dt>
+        <dd><strong>尚未开始实现</strong>：22 条任务全部 <code>- [ ]</code>，组 1 待主会话动手</dd>
+      </dl>
+
+      <ul class="timeline">
+        <li><span class="sha">d66e067</span>ADR 目录迁到 <code>docs/adr/</code></li>
+        <li><span class="sha">0f10912</span>CONTEXT.md + ADR-013（Proposed）</li>
+        <li><span class="sha">1d02c9b</span>change 提案 4/4 工件（validate 通过）</li>
+        <li><span class="sha">3c7ce87</span>dispatch 并行派发包</li>
+        <li class="latest"><span class="sha">52ed48e</span>config.yaml apply guidance</li>
+      </ul>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="next">
+      <h2><span class="num">9</span>下一步动线</h2>
+      <ol class="steps">
+        <li>
+          <strong>主会话实现任务组 1（1.1–1.4）</strong>
+          按 TDD + guidance 第 3 条门禁验证 → 勾选 tasks.md → 提交地基 commit。
+        </li>
+        <li>
+          <strong>开 3 个终端并行</strong>
+          各自粘贴 <code>dispatch/agent-B2-backend-write.md</code>、<code>agent-B3-backend-read.md</code>、<code>agent-F-frontend.md</code>，并先做开工前检查（分支、地基 commit、四表输出）。
+        </li>
+        <li>
+          <strong>主会话集成</strong>
+          3.2 注册 history router → 6.1 全量 pytest → 6.2 <code>init_db --drop</code> + psql → 6.3 <code>npm run build</code> → 6.4 手工清单 → 勾选 tasks.md。
+        </li>
+        <li>
+          <strong>全量 code-review</strong>
+          <code>main...HEAD</code> 双轴评审 → 修复 findings。
+        </li>
+        <li>
+          <strong>归档与交付</strong>
+          <code>/openspec-archive-change</code>（delta 合并进 <code>openspec/specs/</code>）→ ADR-013 改 Accepted → push + PR。
+        </li>
+      </ol>
+    </section>
+
+    <p class="footer-note">整理自 2026-12-22 的 SDD / OpenSpec / matt skills 讨论；仓库 <code>DeepResearch-06-full</code> · change <code>add-conversation-persistence</code>。单文件 HTML，无外部依赖，全部图示为内联 SVG。</p>
+  </main>
+</div>
+
+<script>
+(function () {
+  var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+  var targets = links.map(function (a) {
+    var id = a.getAttribute('href').slice(1);
+    return document.getElementById(id);
+  }).filter(Boolean);
+  if (!targets.length) return;
+
+  function setActive(id) {
+    links.forEach(function (a) {
+      var isActive = a.getAttribute('href') === '#' + id;
+      a.classList.toggle('active', isActive);
+    });
+    var active = document.querySelector('.toc a.active');
+    if (active && active.scrollIntoView) {
+      // keep active TOC item visible within sidebar without scrolling the page
+      var nav = active.closest('.sidebar');
+      if (nav) {
+        var top = active.offsetTop;
+        var bottom = top + active.offsetHeight;
+        if (top < nav.scrollTop + 40) nav.scrollTop = Math.max(0, top - 60);
+        else if (bottom > nav.scrollTop + nav.clientHeight - 40) nav.scrollTop = bottom - nav.clientHeight + 60;
+      }
+    }
+  }
+
+  if ('IntersectionObserver' in window) {
+    var visible = {};
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        visible[entry.target.id] = entry.isIntersecting;
+      });
+      // pick the topmost visible target in document order
+      for (var i = 0; i < targets.length; i++) {
+        if (visible[targets[i].id]) { setActive(targets[i].id); return; }
+      }
+      // fallback: nearest heading above viewport top
+      var found = targets[0];
+      for (var j = 0; j < targets.length; j++) {
+        var rect = targets[j].getBoundingClientRect();
+        if (rect.top <= 80) found = targets[j];
+      }
+      setActive(found.id);
+    }, { rootMargin: '-60px 0px -65% 0px', threshold: 0 });
+    targets.forEach(function (t) { observer.observe(t); });
+  }
+
+  // initial state
+  setActive(targets[0].id);
+})();
+</script>
+</body>
+</html>
