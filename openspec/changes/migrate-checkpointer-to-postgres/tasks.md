@@ -12,9 +12,9 @@
 
 ## 3. Checkpointer 替换与 lifespan（TDD，集成测试门控于 `DATABASE_CHECK_POINT_URL`）
 
-- [ ] 3.1 先写集成测试 `backend/test/test_checkpoint_postgres.py`（无 `DATABASE_CHECK_POINT_URL` 时整文件 skip）：① 建 saver → 写入 checkpoint → `aget_state` 读回，断言最后一条带 id 的 AI 消息可取到（ADR-013 D5 路径）；② 同 thread_id（`pytest-checkpoint-{uuid}` 前缀）二次 `astream` 续接不重跑首节点；③ teardown `adelete_thread` 清理；验证：本地 PG 就绪时 `pytest test_checkpoint_postgres.py` 先红（ saver 未接入）
-- [ ] 3.2 在 `checkpoint_db.py` 实现池与 saver 构建（`AsyncConnectionPool` `max_size=20`、`autocommit=True`、`prepare_threshold=0`）、模块级单例 `init_checkpointer()` / `close_checkpointer()` / `get_checkpointer()`（未初始化抛明确错误）；`task_queue.py:_get_graph()` 改用该单例编译图，删除 `AsyncRedisSaver` import 与 TTL 配置；验证：3.1 集成测试绿 + `grep AsyncRedisSaver backend/src` 无结果
-- [ ] 3.3 `app.py:_app_lifespan` 启动段调用 `init_checkpointer()`（异常不捕获，PG 不可达/变量缺失则服务启动失败），关闭段在 `close_engine()` 旁调用 `close_checkpointer()`；验证：手动停掉 PG 后 `python run.py` 启动即报错退出；恢复 PG 后启动成功且日志显示 checkpoint 池就绪；服务停止后 PG 侧无残留 idle 连接（`SELECT * FROM pg_stat_activity` 抽查）
+- [x] 3.1 先写集成测试 `backend/test/test_checkpoint_postgres.py`（无 `DATABASE_CHECK_POINT_URL` 时整文件 skip）：① 建 saver → 写入 checkpoint → `aget_state` 读回，断言最后一条带 id 的 AI 消息可取到（ADR-013 D5 路径）；② 同 thread_id（`pytest-checkpoint-{uuid}` 前缀）二次 `astream` 续接不重跑首节点；③ teardown `adelete_thread` 清理；验证：本地 PG 就绪时 `pytest test_checkpoint_postgres.py` 先红（ saver 未接入）
+- [x] 3.2 在 `checkpoint_db.py` 实现池与 saver 构建（`AsyncConnectionPool` `max_size=20`、`autocommit=True`、`prepare_threshold=0`）、模块级单例 `init_checkpointer()` / `close_checkpointer()` / `get_checkpointer()`（未初始化抛明确错误）；`task_queue.py:_get_graph()` 改用该单例编译图，删除 `AsyncRedisSaver` import 与 TTL 配置；验证：3.1 集成测试绿 + `grep AsyncRedisSaver backend/src` 无结果
+- [x] 3.3 `app.py:_app_lifespan` 启动段调用 `init_checkpointer()`（异常不捕获，PG 不可达/变量缺失则服务启动失败），关闭段在 `close_engine()` 旁调用 `close_checkpointer()`；验证：手动停掉 PG 后 `python run.py` 启动即报错退出；恢复 PG 后启动成功且日志显示 checkpoint 池就绪；服务停止后 PG 侧无残留 idle 连接（`SELECT * FROM pg_stat_activity` 抽查）
 
 ## 4. init_db 扩展与 README
 

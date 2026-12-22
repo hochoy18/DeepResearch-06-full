@@ -21,8 +21,8 @@ import redis.asyncio as redis
 from langchain_core.messages import HumanMessage, AIMessage
 from loguru import logger
 
+from agent.db.checkpoint_db import get_checkpointer
 from agent.graph import build_graph
-from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 TASK_STREAM = "research:tasks"
@@ -57,16 +57,16 @@ async def _get_redis() -> redis.Redis:
 
 
 async def _get_graph():
-    """获取带 Redis 持久化的编译图（延迟初始化 + 单例）."""
+    """获取带 PostgreSQL checkpoint 持久化的编译图（单例）.
+
+    checkpointer 由 app lifespan 启动期通过 init_checkpointer() 初始化
+    （fail fast）；此处仅负责编译图的懒构建。未初始化时
+    get_checkpointer() 抛明确错误（spec: checkpoint-storage）。
+    """
     global _persistent_graph
     if _persistent_graph is None:
-        checkpointer = AsyncRedisSaver(
-            REDIS_URL,
-            ttl={"default_ttl": 60 * 24 * 7, "refresh_on_read": True},
-        )
-        await checkpointer.asetup()
-        _persistent_graph = build_graph(checkpointer=checkpointer)
-        logger.info("[TaskQueue] 已创建 AsyncRedisSaver 持久化图（TTL=7天）")
+        _persistent_graph = build_graph(checkpointer=get_checkpointer())
+        logger.info("[TaskQueue] 已创建 PostgreSQL checkpoint 持久化图")
     return _persistent_graph
 
 

@@ -152,7 +152,7 @@ def build_graph(checkpointer=None):
 
     参数:
         checkpointer: LangGraph checkpointer 实例。langgraph dev 模式下不传，
-                      自建服务传入 AsyncRedisSaver 等持久化实现。
+                      自建服务传入 AsyncPostgresSaver 等持久化实现。
     """
     builder = StateGraph(OverallState, config_schema=Configuration)
 

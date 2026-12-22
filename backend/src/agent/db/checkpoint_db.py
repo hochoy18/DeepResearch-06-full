@@ -14,10 +14,21 @@ from __future__ import annotations
 import os
 import re
 
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from loguru import logger
+from psycopg_pool import AsyncConnectionPool
+
 # postgresql+asyncpg:// / postgresql+psycopg:// 等 SQLAlchemy 方言前缀
 _DIALECT_PREFIX_RE = re.compile(r"^postgresql\+\w+://")
 
 CHECKPOINT_URL_ENV = "DATABASE_CHECK_POINT_URL"
+
+# 单进程（FastAPI + 进程内 worker）下的池上限；与业务池（10+20）合计
+# 连接数 ≈50，低于 PG 默认 max_connections=100（design D6，ADR-014）
+_POOL_MAX_SIZE = 20
+
+_pool: AsyncConnectionPool | None = None
+_checkpointer: AsyncPostgresSaver | None = None
 
 
 def normalize_pg_url(url: str) -> str:
@@ -43,3 +54,50 @@ def get_checkpoint_url() -> str:
             "deepresearch_cp_v1），服务拒绝启动。"
         )
     return normalize_pg_url(raw)
+
+
+async def init_checkpointer() -> AsyncPostgresSaver:
+    """建连接池与 AsyncPostgresSaver，幂等建表（app lifespan 启动期调用）。
+
+    任何一步失败（变量缺失/PG 不可达/建表失败）异常向上抛出，
+    由 uvicorn 中止启动——fail fast，配置错误不流入运行期（design D5）。
+    """
+    global _pool, _checkpointer
+    if _checkpointer is not None:
+        return _checkpointer
+
+    url = get_checkpoint_url()
+    pool = AsyncConnectionPool(
+        conninfo=url,
+        max_size=_POOL_MAX_SIZE,
+        open=False,
+        kwargs={"autocommit": True, "prepare_threshold": 0},
+    )
+    await pool.open(wait=True)  # 等待首批连接就绪，PG 不可达立即失败
+    saver = AsyncPostgresSaver(pool)
+    await saver.setup()  # 幂等建表（checkpoints/checkpoint_writes/...）
+
+    _pool = pool
+    _checkpointer = saver
+    logger.info(f"[Checkpoint] PostgreSQL 连接池就绪 (max_size={_POOL_MAX_SIZE})")
+    return saver
+
+
+def get_checkpointer() -> AsyncPostgresSaver:
+    """获取已初始化的 checkpointer 单例；未初始化抛明确错误。"""
+    if _checkpointer is None:
+        raise RuntimeError(
+            "checkpoint 存储未初始化：请先调用 init_checkpointer()"
+            "（正常由 app lifespan 启动阶段完成）"
+        )
+    return _checkpointer
+
+
+async def close_checkpointer() -> None:
+    """关闭连接池并重置单例（app lifespan 关闭段调用）。"""
+    global _pool, _checkpointer
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
+    _checkpointer = None
+    logger.info("[Checkpoint] PostgreSQL 连接池已关闭")
