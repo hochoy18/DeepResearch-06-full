@@ -5,6 +5,7 @@
   - enqueue_task 入队逻辑（mock Redis）
   - read_task_events 事件读取（mock Redis）
   - 终止事件检测（error / finalize_answer / task_paused）
+  - worker 持久化（_process_one_task：finalize / plan 暂停 / 失败状态流转，tasks 2.6）
 """
 
 import json
@@ -228,3 +229,242 @@ class TestReadTaskEvents:
 
         # 应该收到两个事件：reflection + finalize_answer
         assert len(results) == 2
+
+
+# ═══════════════════════════════════════════════════════════════════
+# _process_one_task worker 持久化测试（tasks 2.6，设计 D3/D4/D5）
+# ═══════════════════════════════════════════════════════════════════
+
+def _make_task_payload(task_id="task-persist-001", **overrides):
+    """构造 worker 任务负载（与 enqueue_task 的 xadd 结构一致）."""
+    payload = {
+        "task_id": task_id,
+        "messages": [{"type": "human", "content": "分析AI芯片市场趋势", "id": "1"}],
+        "initial_search_query_count": 2,
+        "max_research_loops": 2,
+        "reasoning_model": "qwen-test",
+        "plan_status": "confirmed",
+        "plan": "",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _make_mock_redis(payload):
+    """Mock Redis：xreadgroup 返回一条任务，xadd/xack/expire 全为 AsyncMock."""
+    r = MagicMock()
+    r.xreadgroup = AsyncMock(return_value=[
+        [
+            b"research:tasks",
+            [(b"1700000000000-0", {"task": json.dumps(payload, ensure_ascii=False)})],
+        ]
+    ])
+    r.xadd = AsyncMock()
+    r.xack = AsyncMock()
+    r.expire = AsyncMock()
+    return r
+
+
+class _FakeGraph:
+    """假 LangGraph 编译图.
+
+    astream 回放预置的 (namespace, data) 二元组事件，Exception 条目就地抛出；
+    aget_state 返回带 messages 的 snapshot（state_error 非空则抛出，模拟
+    checkpoint 缺失/过期）。
+    """
+
+    def __init__(self, events, state_messages=None, state_error=None):
+        self._events = events
+        self._state_messages = state_messages or []
+        self._state_error = state_error
+
+    async def astream(self, initial_state, config, subgraphs=True):
+        for event in self._events:
+            if isinstance(event, Exception):
+                raise event
+            yield event
+
+    async def aget_state(self, config):
+        if self._state_error is not None:
+            raise self._state_error
+        snapshot = MagicMock()
+        snapshot.values = {"messages": self._state_messages}
+        return snapshot
+
+
+def _streamed_events(mock_redis):
+    """解析事件流上全部 xadd 的 event JSON，返回 dict 列表."""
+    events = []
+    for call in mock_redis.xadd.await_args_list:
+        events.append(json.loads(call.args[1]["event"]))
+    return events
+
+
+def _install_persistence_mocks(monkeypatch):
+    """持久化三函数换为 AsyncMock（task_queue 函数内延迟 import，补丁模块属性即生效）."""
+    mocks = {
+        "persist_submit": AsyncMock(),
+        "persist_ai_message": AsyncMock(return_value=True),
+        "mark_conversation_status": AsyncMock(return_value=True),
+    }
+    for name, mock in mocks.items():
+        monkeypatch.setattr(f"agent.db.persistence.{name}", mock)
+    return mocks
+
+
+class TestProcessOneTaskPersistence:
+    """worker 持久化：finalize 落库 / plan 暂停 / 失败状态流转."""
+
+    @pytest.mark.asyncio
+    async def test_finalize_persists_and_extends_event(self, monkeypatch):
+        """finalize：persist_ai_message 收到 lc id/sources/model/elapsed_ms，且 xadd 事件附 id+metadata."""
+        from langchain_core.messages import AIMessage, HumanMessage
+
+        from agent import task_queue
+
+        sources = [
+            {"short_url": "https://s.com/0", "value": "https://real.com/1", "label": "Source 1"},
+            {"short_url": "https://s.com/1", "value": "https://real.com/2", "label": "Source 2"},
+        ]
+        report = AIMessage(content="# 最终报告", id="lc-final-001")
+        graph = _FakeGraph(
+            events=[
+                ((), {"write": {"messages": [report], "sources_gathered": sources}}),
+            ],
+            state_messages=[HumanMessage(content="分析AI芯片市场趋势", id="1"), report],
+        )
+        mock_redis = _make_mock_redis(_make_task_payload())
+        mocks = _install_persistence_mocks(monkeypatch)
+        monkeypatch.setattr("agent.task_queue._get_graph", AsyncMock(return_value=graph))
+
+        await task_queue._process_one_task(mock_redis)
+
+        # ① 落库参数：checkpoint 对齐 id（D5）/ 来源 / 模型 / 耗时
+        mocks["persist_ai_message"].assert_awaited_once()
+        kwargs = mocks["persist_ai_message"].await_args.kwargs
+        assert kwargs["thread_id"] == "task-persist-001"
+        assert kwargs["content"] == "# 最终报告"
+        assert kwargs["lc_message_id"] == "lc-final-001"
+        assert kwargs["kind"] == "final"
+        assert kwargs["sources"] == sources
+        assert kwargs["model"] == "qwen-test"
+        assert isinstance(kwargs["elapsed_ms"], int) and kwargs["elapsed_ms"] >= 0
+
+        # finalize 路径不单独 mark（completed 由 persist_ai_message 置）
+        mocks["mark_conversation_status"].assert_not_awaited()
+
+        # ② 先落库后发事件（D3）：扩展版 finalize_answer 附 id + metadata
+        events = _streamed_events(mock_redis)
+        finalize = [e for e in events if "finalize_answer" in e]
+        assert len(finalize) == 1
+        msg0 = finalize[0]["finalize_answer"]["messages"][0]
+        assert msg0["content"] == "# 最终报告"
+        assert msg0["id"] == "lc-final-001"
+        assert msg0["metadata"] == {
+            "sources": sources,
+            "model": "qwen-test",
+            "elapsed_ms": kwargs["elapsed_ms"],
+            "sources_count": 2,
+        }
+
+        # ③ 任务照常 ACK
+        mock_redis.xack.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_plan_only_persists_plan_and_marks_paused(self, monkeypatch):
+        """仅 generate_plan：plan 落库（kind=plan）+ mark(paused) + task_paused 事件附 id."""
+        from langchain_core.messages import AIMessage, HumanMessage
+
+        from agent import task_queue
+
+        plan_text = "# 研究计划\n1. 市场规模\n2. 竞争格局"
+        plan_msg = AIMessage(content=plan_text, id="lc-plan-001")
+        graph = _FakeGraph(
+            events=[
+                ((), {"generate_plan": {
+                    "messages": [plan_msg],
+                    "plan": plan_text,
+                    "plan_status": "unconfirmed",
+                    "plan_messages": [plan_msg],
+                }}),
+            ],
+            state_messages=[HumanMessage(content="分析AI芯片市场趋势", id="1"), plan_msg],
+        )
+        mock_redis = _make_mock_redis(_make_task_payload(plan_status="unconfirmed"))
+        mocks = _install_persistence_mocks(monkeypatch)
+        monkeypatch.setattr("agent.task_queue._get_graph", AsyncMock(return_value=graph))
+
+        await task_queue._process_one_task(mock_redis)
+
+        # plan 以 ai 消息落库（D4：刷新恢复后确认流程不断链）
+        mocks["persist_ai_message"].assert_awaited_once()
+        kwargs = mocks["persist_ai_message"].await_args.kwargs
+        assert kwargs["thread_id"] == "task-persist-001"
+        assert kwargs["kind"] == "plan"
+        assert kwargs["content"] == plan_text
+        assert kwargs["lc_message_id"] == "lc-plan-001"
+
+        # 会话置 paused
+        mocks["mark_conversation_status"].assert_awaited_once_with(
+            "task-persist-001", "paused"
+        )
+
+        # task_paused 事件附 id（D11：回放按 id 去重）
+        events = _streamed_events(mock_redis)
+        paused = [e for e in events if "task_paused" in e]
+        assert len(paused) == 1
+        assert paused[0]["task_paused"] is True
+        assert paused[0]["id"] == "lc-plan-001"
+        assert paused[0]["messages"][0]["id"] == "lc-plan-001"
+        assert paused[0]["messages"][0]["content"] == plan_text
+
+    @pytest.mark.asyncio
+    async def test_astream_failure_marks_failed_and_emits_error(self, monkeypatch):
+        """图执行抛异常（astream）：mark(failed) + error 事件 + 任务仍 ACK."""
+        from agent import task_queue
+
+        graph = _FakeGraph(events=[RuntimeError("LLM 调用超时")])
+        mock_redis = _make_mock_redis(_make_task_payload())
+        mocks = _install_persistence_mocks(monkeypatch)
+        monkeypatch.setattr("agent.task_queue._get_graph", AsyncMock(return_value=graph))
+
+        await task_queue._process_one_task(mock_redis)
+
+        mocks["mark_conversation_status"].assert_awaited_once_with(
+            "task-persist-001", "failed"
+        )
+        mocks["persist_ai_message"].assert_not_awaited()
+        events = _streamed_events(mock_redis)
+        assert any(e.get("error") == "LLM 调用超时" for e in events)
+        mock_redis.xack.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_checkpoint_id_failure_falls_back_to_uuid4(self, monkeypatch):
+        """aget_state 失败：fallback uuid4 落库并发事件（D5 / spec：检查点标识获取失败）."""
+        from langchain_core.messages import AIMessage
+
+        from agent import task_queue
+
+        report = AIMessage(content="# 最终报告", id="lc-final-001")
+        graph = _FakeGraph(
+            events=[
+                ((), {"write": {"messages": [report], "sources_gathered": []}}),
+            ],
+            state_error=ValueError("checkpoint 不存在"),
+        )
+        mock_redis = _make_mock_redis(_make_task_payload())
+        mocks = _install_persistence_mocks(monkeypatch)
+        monkeypatch.setattr("agent.task_queue._get_graph", AsyncMock(return_value=graph))
+
+        await task_queue._process_one_task(mock_redis)
+
+        # 落库与事件使用同一个 fallback uuid，流程不中断
+        mocks["persist_ai_message"].assert_awaited_once()
+        lc_id = mocks["persist_ai_message"].await_args.kwargs["lc_message_id"]
+        uuid.UUID(lc_id)  # 合法 UUID，不抛
+        assert lc_id != "lc-final-001"  # 并非来自（失败的）checkpoint
+
+        events = _streamed_events(mock_redis)
+        finalize = [e for e in events if "finalize_answer" in e]
+        assert len(finalize) == 1
+        assert finalize[0]["finalize_answer"]["messages"][0]["id"] == lc_id
