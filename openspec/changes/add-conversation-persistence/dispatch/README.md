@@ -1,6 +1,8 @@
 # 并行开发派发总览（3 Agent）
 
 > 本目录是 `add-conversation-persistence` 的实现派发工件。三份 prompt 自包含，粘贴到各自终端即可开工，终端里的 Claude 没有本会话上下文。
+>
+> **多 worktree 并行模式**：见 [`worktree/README.md`](worktree/README.md)。该模式下 §3 的「同一目录、同一分支」纪律被取代，其余章节（文件所有权、质量门禁、报告格式、集成阶段）继续适用。
 
 ## 0. 前置：任务组 1（地基）必须先落地
 
