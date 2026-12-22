@@ -1,7 +1,7 @@
 # ADR-013: 会话持久化写模型 — 幂等去重与 worker 落库
 
 ## 状态
-Proposed（提案中 — 待 OpenSpec change `add-conversation-persistence` 实现并验证通过后转 Accepted）
+Accepted（已实现并通过 OpenSpec change `add-conversation-persistence` 人工验证）
 
 ## 背景
 此前对话消息没有任何可靠持久化：历史只存在于前端 React state（每次提交**全量回传**）和 Redis LangGraph checkpoint（TTL 7 天、易失）；PostgreSQL 的 `user_threads` 表只写不读。用户刷新页面即丢会话，无法回看历史报告。
@@ -56,3 +56,4 @@ Proposed（提案中 — 待 OpenSpec change `add-conversation-persistence` 实�
 
 ## 变更记录
 - 2026-12-22: 初始决策提案 — 会话持久化写模型四项定案 by @hochoy18
+- 2026-12-22: 实现并通过人工验证，状态转为 Accepted by @hochoy18

@@ -18,7 +18,7 @@
 | [010](010-robust-json-extraction.md) | 结构化 JSON 输出的鲁棒性处理 | 2026-02-01 | Accepted |
 | [011](011-layered-testing-strategy.md) | 分层测试策略与测试套件构建 | 2026-02-15 | Accepted |
 | [012](012-cross-encoder-reranker.md) | 引入交叉编码器重排序提升检索相关性 | 2026-06-10 | Accepted |
-| [013](013-conversation-persistence-write-model.md) | 会话持久化写模型 — 幂等去重与 worker 落库 | 2026-12-22 | Proposed |
+| [013](013-conversation-persistence-write-model.md) | 会话持久化写模型 — 幂等去重与 worker 落库 | 2026-12-22 | Accepted |
 
 ## 时间线
 
@@ -32,7 +32,7 @@
 2026-01 ─ ● KB 生命周期
 2026-02 ─ ● JSON 鲁棒提取  ● 分层测试
 2026-06 ─ ● 交叉编码器重排序
-2026-12 ─ ● 会话持久化写模型 (Proposed)
+2026-12 ─ ● 会话持久化写模型
 ```
 
 ## 关键依赖关系

@@ -232,7 +232,7 @@ SELECT COUNT(*) FROM conversations WHERE title = '<停库期间提交的问题�
 
 ## 验收签名
 
-- [ ] 1–8 主链路通过
-- [ ] 9–11 隔离/删除/新建通过
-- [ ] 12 降级通过
-- [ ] 通过后执行归档（openspec-archive-change）→ ADR-013 Accepted → push + PR → 清理 worktree
+- [x] 1–8 主链路通过
+- [x] 9–11 隔离/删除/新建通过
+- [x] 12 降级通过
+- [x] 通过后执行归档（openspec-archive-change）→ ADR-013 Accepted → push + PR → 清理 worktree
