@@ -3,12 +3,12 @@
 ## 1. 依赖与配置
 
 - [x] 1.1 在 `backend/` 执行 `uv add langgraph-checkpoint-postgres 'psycopg[binary,pool]'` 与 `uv remove langgraph-checkpoint-redis`；验证：`uv sync` 成功、`uv.lock` 更新，且 `grep -rn "checkpoint.redis\|AsyncRedisSaver" backend/src` 仅剩待改的 `task_queue.py` 两处（import + 构造）
-- [ ] 1.2 更新 `backend/.env.example`：删除 `POSTGRES_URI` 占位段，新增必填 `DATABASE_CHECK_POINT_URL`（示例值 `postgresql+asyncpg://pgdr:pgdr%23123@127.0.0.1:5432/deepresearch_cp_v1`，注明可带方言前缀、缺失服务无法启动）；验证：文件 diff 符合约定，本地 `.env` 已配置同名变量
+- [x] 1.2 更新 `backend/.env.example`：删除 `POSTGRES_URI` 占位段，新增必填 `DATABASE_CHECK_POINT_URL`（示例值 `postgresql+asyncpg://pgdr:pgdr%23123@127.0.0.1:5432/deepresearch_cp_v1`，注明可带方言前缀、缺失服务无法启动）；验证：文件 diff 符合约定，本地 `.env` 已配置同名变量
 
 ## 2. 连接串归一化（TDD，无需真实 PG）
 
-- [ ] 2.1 先写单测 `backend/test/test_checkpoint_url.py`：① `postgresql+asyncpg://` → `postgresql://`；② 无方言前缀原样通过；③ 变量缺失时抛异常且消息含 `DATABASE_CHECK_POINT_URL`；④ `%23` 密码解码后正确（可断言解析结果）；验证：`pytest test_checkpoint_url.py` 全红（实现不存在）
-- [ ] 2.2 实现 `backend/src/agent/db/checkpoint_db.py` 的归一化与读取函数（正则剥离 `+dialect`，缺失硬失败）；验证：2.1 单测全绿
+- [x] 2.1 先写单测 `backend/test/test_checkpoint_url.py`：① `postgresql+asyncpg://` → `postgresql://`；② 无方言前缀原样通过；③ 变量缺失时抛异常且消息含 `DATABASE_CHECK_POINT_URL`；④ `%23` 密码解码后正确（可断言解析结果）；验证：`pytest test_checkpoint_url.py` 全红（实现不存在）
+- [x] 2.2 实现 `backend/src/agent/db/checkpoint_db.py` 的归一化与读取函数（正则剥离 `+dialect`，缺失硬失败）；验证：2.1 单测全绿
 
 ## 3. Checkpointer 替换与 lifespan（TDD，集成测试门控于 `DATABASE_CHECK_POINT_URL`）
 
