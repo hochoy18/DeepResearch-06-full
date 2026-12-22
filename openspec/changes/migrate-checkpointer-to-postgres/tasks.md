@@ -18,8 +18,8 @@
 
 ## 4. init_db 扩展与 README
 
-- [ ] 4.1 `init_db.py` 增加 checkpoint 库初始化：解析 `DATABASE_CHECK_POINT_URL` → 连 `postgres` 管理库查 `pg_database` → 不存在则 `CREATE DATABASE`（无 CREATEDB 权限时报错并提示手工 `createdb` 命令）→ 调 saver `setup()` 建表，全程幂等；验证：`DROP DATABASE deepresearch_cp_v1` 后 `python -m agent.db.init_db` 一条命令重建库表，重复执行第二次输出"已存在，跳过"
-- [ ] 4.2 更新 `README.md` 初始化章节：`DATABASE_CHECK_POINT_URL` 配置说明、`init_db` 一站式初始化、手工 `createdb` 备查路径；验证：按文档从零走一遍命令可复制执行
+- [x] 4.1 `init_db.py` 增加 checkpoint 库初始化：解析 `DATABASE_CHECK_POINT_URL` → 连 `postgres` 管理库查 `pg_database` → 不存在则 `CREATE DATABASE`（无 CREATEDB 权限时报错并提示手工 `createdb` 命令）→ 调 saver `setup()` 建表，全程幂等；验证：`DROP DATABASE deepresearch_cp_v1` 后 `python -m agent.db.init_db` 一条命令重建库表，重复执行第二次输出"已存在，跳过"
+- [x] 4.2 更新 `README.md` 初始化章节：`DATABASE_CHECK_POINT_URL` 配置说明、`init_db` 一站式初始化、手工 `createdb` 备查路径；验证：按文档从零走一遍命令可复制执行
 
 ## 5. ADR 与 issue
 

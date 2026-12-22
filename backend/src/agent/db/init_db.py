@@ -1,8 +1,12 @@
-"""初始化数据库：建表 + 写入默认租户与初始用户.
+"""初始化数据库：业务库建表/种子 + checkpoint 库建库建表.
 
 用法：
-    python -m agent.db.init_db           # 读取 .env 中的 DATABASE_URL
+    python -m agent.db.init_db           # 读取 .env 中的 DATABASE_URL 与 DATABASE_CHECK_POINT_URL
     python -m agent.db.init_db --drop    # 先删除已有表再重建（开发库原地重建，ADR-013 配套）
+
+checkpoint 库（DATABASE_CHECK_POINT_URL，独立数据库，ADR-014）：
+    幂等创建数据库（需 CREATEDB 权限；不足时报错并给出手工 createdb 命令），
+    随后 AsyncPostgresSaver.setup() 幂等建表。
 """
 from __future__ import annotations
 
@@ -88,6 +92,70 @@ async def seed_defaults(session_factory) -> None:
         await session.commit()
 
 
+async def init_checkpoint_db() -> None:
+    """幂等初始化 checkpoint 库：建库（如缺失）+ setup() 建表（design D7）.
+
+    - 复用 checkpoint_db 的连接串归一化（兼容 +asyncpg 方言前缀）
+    - 以同凭据连 postgres 管理库，查 pg_database 后 CREATE DATABASE
+    - 账号无 CREATEDB 权限时报明确错误，并给出手工 createdb 命令
+    """
+    from psycopg import AsyncConnection, sql
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    from agent.db.checkpoint_db import get_checkpoint_url
+
+    url = get_checkpoint_url()
+    info = conninfo_to_dict(url)
+    db_name = info.get("dbname") or ""
+    user = info.get("user") or ""
+    host = info.get("host") or "localhost"
+    port = info.get("port") or "5432"
+
+    admin_conninfo = make_conninfo(
+        host=host, port=port, user=user,
+        password=info.get("password"), dbname="postgres",
+    )
+    try:
+        async with await AsyncConnection.connect(
+            admin_conninfo, autocommit=True
+        ) as conn:
+            result = await conn.execute(
+                "SELECT 1 FROM pg_database WHERE datname = %s", (db_name,)
+            )
+            if await result.fetchone():
+                print(f"[初始化] checkpoint 库 {db_name} 已存在，跳过创建")
+            else:
+                try:
+                    await conn.execute(
+                        sql.SQL("CREATE DATABASE {} OWNER {}").format(
+                            sql.Identifier(db_name), sql.Identifier(user)
+                        )
+                    )
+                    print(f"[初始化] checkpoint 库 {db_name} 已创建（owner={user}）")
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"创建 checkpoint 库 {db_name} 失败（账号 {user} 可能无 "
+                        f"CREATEDB 权限）。请管理员执行手工建库后重跑本脚本：\n"
+                        f"  createdb -h {host} -p {port} -U <管理员> -O {user} {db_name}\n"
+                        f"  或 SQL: CREATE DATABASE {db_name} OWNER {user};\n"
+                        f"原始错误: {type(exc).__name__}: {exc}"
+                    ) from exc
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(
+            f"连接 PostgreSQL 管理库（{user}@{host}:{port}/postgres）失败，"
+            f"无法初始化 checkpoint 库: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    # 建表（幂等）：官方 setup() 创建 checkpoints/checkpoint_writes/... 四张表
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    async with await AsyncConnection.connect(url, autocommit=True) as conn:
+        await AsyncPostgresSaver(conn).setup()
+    print(f"[初始化] checkpoint 库 {db_name} 数据表已就绪（setup 幂等）")
+
+
 async def init_db(drop_first: bool = False) -> None:
     """创建所有表并写入初始数据."""
     engine = get_engine()
@@ -112,6 +180,9 @@ async def init_db(drop_first: bool = False) -> None:
     from agent.db.engine import get_session_factory
 
     await seed_defaults(get_session_factory())
+
+    # checkpoint 库（独立数据库，ADR-014）：建库 + 建表，全程幂等
+    await init_checkpoint_db()
 
     print("[初始化] 数据库初始化完成")
 
