@@ -68,6 +68,7 @@ convention = "google"
 testpaths = ["test"]
 pythonpath = ["src"]
 addopts = "-v --tb=short"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "unit: Unit tests (no external dependencies)",
     "integration: Integration tests (sub-graph level)",

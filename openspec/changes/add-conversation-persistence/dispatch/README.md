@@ -15,6 +15,8 @@ python -c "from agent.db.models import Base; print(sorted(Base.metadata.tables))
 # 期望：['conversations', 'messages', 'tenants', 'users']
 ```
 
+地基已知边界（组 1 code-review 结论）：SQLite 把 `server_default=func.now()` 渲染成 **秒级精度** 的 `CURRENT_TIMESTAMP`，同一秒内写入的行 `created_at/updated_at` 相同。**终端B 的「updated_at DESC 排序」用例（3.3）必须显式 set `updated_at` 具体值再断言**，不要依赖种子默认值，否则会偶发 flake。
+
 ## 1. 形状与分工
 
 ```

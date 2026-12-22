@@ -31,7 +31,11 @@ INITIAL_USERS = [
 
 
 async def _create_indexes() -> None:
-    """创建必要的索引（独立于建表过程，确保一定生效）."""
+    """存量库的索引兜底（新建库由 models.__table_args__ 随 create_all 建成，此处同名 IF NOT EXISTS 为空操作）。
+
+    注意：IF NOT EXISTS 按名字短路——若将来要改某条索引定义，须换名新建，
+    旧定义不会被原地更新。
+    """
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.execute(text(

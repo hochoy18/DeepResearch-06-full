@@ -75,11 +75,12 @@ class Message(Base):
     __tablename__ = "messages"
 
     id = Column(String(36), primary_key=True)  # 应用层 uuid4
+    # 不建单列索引：下方两条唯一约束与 idx_messages_conv_seq 均以
+    # conversation_id 打头，左前缀已覆盖单列查询，重复索引只会放大写入成本
     conversation_id = Column(
         String(36),
         ForeignKey("conversations.thread_id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     role = Column(String(8), nullable=False)  # human / ai（与前端 type 一致）
     content = Column(Text, nullable=False)
