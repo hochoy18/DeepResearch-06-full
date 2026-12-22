@@ -2,9 +2,9 @@
 
 ## 1. Python 启动入口与依赖
 
-- [ ] 1.1 在 `backend/pyproject.toml` 的 `dependencies` 中显式添加 `uvicorn`；验证：`grep -n 'uvicorn' backend/pyproject.toml` 命中依赖声明，且 `backend/.venv/bin/python -c "import uvicorn"` 成功。
-- [ ] 1.2 新增 `backend/run.py`：按 design D1/D2/D3 实现 `main()`（定位 `BACKEND_DIR`、`os.chdir`、将 `backend/src` 插入 `sys.path`、在导入 `agent.app` 前 `load_dotenv(BACKEND_DIR / ".env")`、读取 `HOST`/`PORT` 默认 `127.0.0.1:2024`、以 `reload=False` 调用 `uvicorn.run(app, ...)`），并仅在 `__main__` 下执行；验证：`backend/.venv/bin/python -m py_compile backend/run.py` 通过且顶层导入无启动副作用。
-- [ ] 1.3 新增 `backend/test/test_run.py`：按 design D6 用 `importlib` 加载 `backend/run.py` 并 mock `uvicorn.run`、`uvicorn`、`agent.app`，覆盖默认地址、`HOST`/`PORT` 覆盖、`reload=False`、cwd/src 路径以及 `load_dotenv` 先于 `agent.app` 导入；验证：`cd backend && .venv/bin/python -m pytest test/test_run.py -q` 全部通过。
+- [x] 1.1 在 `backend/pyproject.toml` 的 `dependencies` 中显式添加 `uvicorn`；验证：`grep -n 'uvicorn' backend/pyproject.toml` 命中依赖声明，且 `backend/.venv/bin/python -c "import uvicorn"` 成功。
+- [x] 1.2 新增 `backend/run.py`：按 design D1/D2/D3 实现 `main()`（定位 `BACKEND_DIR`、`os.chdir`、将 `backend/src` 插入 `sys.path`、在导入 `agent.app` 前 `load_dotenv(BACKEND_DIR / ".env")`、读取 `HOST`/`PORT` 默认 `127.0.0.1:2024`、以 `reload=False` 调用 `uvicorn.run(app, ...)`），并仅在 `__main__` 下执行；验证：`backend/.venv/bin/python -m py_compile backend/run.py` 通过且顶层导入无启动副作用。
+- [x] 1.3 新增 `backend/test/test_run.py`：按 design D6 用 `importlib` 加载 `backend/run.py` 并 mock `uvicorn.run`、`uvicorn`、`agent.app`，覆盖默认地址、`HOST`/`PORT` 覆盖、`reload=False`、cwd/src 路径以及 `load_dotenv` 先于 `agent.app` 导入；验证：`cd backend && .venv/bin/python -m pytest test/test_run.py -q` 全部通过。
 
 ## 2. 启动脚本与文档
 
