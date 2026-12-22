@@ -134,3 +134,113 @@ DeepSeek资深研究员陈德里近日在社交媒体发布信息证实：DeepSe
 ```bash
 制作一份荔枝产品电商行业市场洞察报告
 ```
+
+## 会话历史 API
+
+历史会话的查询与管理接口（后端 `agent/history/`，只读路径）。三个端点均由认证中间件（AuthMiddleware）保护：需携带登录后的 `session_id` Cookie，未登录返回 401。
+
+**统一 404 语义**：会话不存在、或会话不属于当前登录用户，一律返回 `404 {"error": "会话不存在"}`——两种情况响应完全一致、不可区分（防枚举探测）。
+
+**时间戳格式**：所有 `created_at` / `updated_at` 为 ISO 8601 字符串（应用层写 UTC，PostgreSQL 下带 `+00:00` 偏移）。
+
+### 1. 会话列表
+
+```
+GET /api/conversations?limit=50&offset=0
+```
+
+| 参数 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `limit` | int | 50 | 每页条数；上限 100，超出钳到 100（不报错）；小于 1 钳到 1 |
+| `offset` | int | 0 | 跳过的条数；负数钳到 0 |
+
+仅返回本人会话，按 `updated_at` 倒序（并列时按 `thread_id` 升序）；`total` 为本人会话全量数（与分页无关）；`message_count` 为该会话消息条数。
+
+响应示例（200）：
+
+```json
+{
+  "total": 2,
+  "items": [
+    {
+      "thread_id": "6f1e8c2a-9b7d-4e51-8a3f-2c7d9e0b1a44",
+      "title": "分析AI芯片市场趋势",
+      "status": "completed",
+      "reasoning_model": "qwen-plus-latest",
+      "message_count": 4,
+      "created_at": "2026-12-20T09:30:00+00:00",
+      "updated_at": "2026-12-20T09:41:12+00:00"
+    }
+  ]
+}
+```
+
+`status` 四态：`running`（执行中）/ `paused`（等待计划确认）/ `completed`（已产出最终报告）/ `failed`（执行出错）。
+
+### 2. 历史消息
+
+```
+GET /api/conversations/{thread_id}/messages
+```
+
+返回会话摘要与全部消息，消息按会话内序号 `seq` 升序。`type` 由存储的 role 直出（`human` / `ai`）；`client_id` 为消息在产生侧的稳定标识（human=前端计数器 id，ai=checkpoint 消息 id）；`metadata` 为元数据列内容原样透出（human 消息通常为 `null`；plan 消息形如 `{"kind": "plan"}`；最终报告含 `kind/sources/model/elapsed_ms`）。
+
+响应示例（200）：
+
+```json
+{
+  "thread_id": "6f1e8c2a-9b7d-4e51-8a3f-2c7d9e0b1a44",
+  "conversation": {
+    "title": "分析AI芯片市场趋势",
+    "status": "completed",
+    "reasoning_model": "qwen-plus-latest",
+    "created_at": "2026-12-20T09:30:00+00:00",
+    "updated_at": "2026-12-20T09:41:12+00:00"
+  },
+  "messages": [
+    {
+      "id": "0b7f…uuid",
+      "client_id": "1",
+      "type": "human",
+      "content": "分析AI芯片市场趋势",
+      "seq": 1,
+      "created_at": "2026-12-20T09:30:00+00:00",
+      "metadata": null
+    },
+    {
+      "id": "9c2a…uuid",
+      "client_id": "lc-run--xxx-0",
+      "type": "ai",
+      "content": "# AI芯片市场研究报告……",
+      "seq": 2,
+      "created_at": "2026-12-20T09:41:12+00:00",
+      "metadata": {
+        "kind": "final",
+        "sources": [{"url": "https://example.com/1", "title": "来源1"}],
+        "model": "qwen-plus-latest",
+        "elapsed_ms": 672341
+      }
+    }
+  ]
+}
+```
+
+会话不存在或非本人：`404 {"error": "会话不存在"}`。
+
+### 3. 删除会话
+
+```
+DELETE /api/conversations/{thread_id}
+```
+
+删除本人会话，其全部消息靠外键 `ON DELETE CASCADE` 级联删除。对进行中（`running`）会话的删除同样允许：删除立即生效，任务完成时执行端落库跳过（仅告警），进行中的事件流直播不受影响。
+
+响应示例（200）：
+
+```json
+{"deleted": true, "thread_id": "6f1e8c2a-9b7d-4e51-8a3f-2c7d9e0b1a44"}
+```
+
+会话不存在或非本人：`404 {"error": "会话不存在"}`。
+
+> **注意**：删除会话不会清理 Redis checkpoint（会话执行态快照），其依 7 天 TTL 自然过期；删除后同一 `thread_id` 不再可寻址，残留快照无副作用。
