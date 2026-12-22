@@ -40,6 +40,8 @@ export default function App() {
   const [sidebarLoading, setSidebarLoading] = useState(false);
   const [sidebarLoadingMore, setSidebarLoadingMore] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState("");
+  /** 当前激活会话状态（历史加载时写入；决定是否允许展示需求确认按钮） */
+  const [activeConversationStatus, setActiveConversationStatus] = useState("");
   /** 会话选择竞态守卫：快速连点只认最后一次（与 hook 内 loadSeqRef 双层防护） */
   const selectSeqRef = useRef(0);
   /** researchStream.isLoading 前值：探测 true→false 跳变触发列表刷新 */
@@ -306,6 +308,7 @@ export default function App() {
     setProcessedEventsTimeline([]);
     setHistoricalActivities({});
     setActiveThreadId("");
+    setActiveConversationStatus("");
     sessionStorage.removeItem(ACTIVE_THREAD_STORAGE_KEY);
   }, [researchStream]);
 
@@ -320,6 +323,7 @@ export default function App() {
       setHistoricalActivities({});
       setAwaitingPlanConfirmation("unconfirmed");
       setActiveThreadId(threadId);
+      setActiveConversationStatus(detail.conversation.status);
       sessionStorage.setItem(ACTIVE_THREAD_STORAGE_KEY, threadId);
       // 进行中会话 → 重连事件流续播；终态会话仅展示历史，不建连接
       if (detail.conversation.status === "running") {
@@ -434,6 +438,8 @@ export default function App() {
               onSubmit={handleSubmit}
               onCancel={handleCancel}
               scrollAreaRef={scrollAreaRef}
+              conversationId={activeThreadId}
+              conversationStatus={activeConversationStatus}
             />
           )}
       </main>

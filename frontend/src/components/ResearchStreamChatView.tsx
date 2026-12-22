@@ -1,7 +1,7 @@
 // ResearchStreamChatView — 显示 useResearchStream 通道的消息流
 // 用于首次 plan 生成 + plan 确认后的研究流程（与 LangGraph SDK 通道共存）
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -119,6 +119,10 @@ interface ResearchStreamChatViewProps {
   onSubmit: (inputValue: string, effort: string, model: string) => void;
   onCancel: () => void;
   scrollAreaRef: React.RefObject<HTMLDivElement | null>;
+  /** 当前会话标识：切换会话时重置本地的「已点击需求确认」状态 */
+  conversationId: string;
+  /** 当前会话状态（历史加载时确定）：completed/failed 不展示需求确认按钮 */
+  conversationStatus?: string;
 }
 
 export function ResearchStreamChatView({
@@ -130,10 +134,20 @@ export function ResearchStreamChatView({
   onSubmit,
   onCancel,
   scrollAreaRef,
+  conversationId,
+  conversationStatus,
 }: ResearchStreamChatViewProps) {
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [researchStarted, setResearchStarted] = useState(false);
   const inputFormRef = React.useRef<any>(null);
+
+  // 切换/新建会话时恢复按钮可点击状态（组件不随对话切换卸载）
+  useEffect(() => {
+    setResearchStarted(false);
+  }, [conversationId]);
+
+  const planConfirmAvailable =
+    conversationStatus !== "completed" && conversationStatus !== "failed";
 
   const handleCopy = async (text: string, messageId: string) => {
     try {
@@ -206,6 +220,7 @@ export function ResearchStreamChatView({
               {index === messages.length - 1 &&
                 message.type === "ai" &&
                 !researchStarted &&
+                planConfirmAvailable &&
                 !isLoading &&
                 !liveActivityEvents.some(e => e.title === "最终确定答案") && (
                   <div className="flex items-start gap-3">
