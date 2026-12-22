@@ -13,6 +13,7 @@ from agent.configuration import Configuration, load_available_models_from_env
 from agent.task_queue import enqueue_task, start_worker, read_task_events
 from agent.auth.middleware import AuthMiddleware
 from agent.auth.routes import router as auth_router
+from agent.history import router as history_router
 
 # ── 应用 lifespan（管理后台任务启动/关闭）───────────────────────────
 
@@ -41,6 +42,7 @@ app.add_middleware(AuthMiddleware)
 
 # ── 注册认证路由 ───────────────────────────────────────────────────
 app.include_router(auth_router)
+app.include_router(history_router)
 
 # ── API 路由 ─────────────────────────────────────────────────────────
 

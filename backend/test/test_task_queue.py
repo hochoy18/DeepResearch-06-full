@@ -88,6 +88,67 @@ class TestEnqueueTask:
         assert payload["reasoning_model"] == "qwen-test"
         assert "task_id" in payload
 
+    @pytest.mark.asyncio
+    async def test_reused_task_id_clears_stale_event_stream_before_xadd(self):
+        """复用 task_id 提交新一轮前必须清空旧事件流，避免 SSE 从 0 回放陈始终态。
+
+        场景：Plan 确认 / 追问 / failed 会话重新提问都以同一 task_id 提交，
+        服务端 SSE 从 "0" 回放并以首个终态事件（finalize_answer/task_paused/error）
+        结束；若不清空，会立即回放上一轮终态并关闭连接，新一轮流无法送达。
+        """
+        from agent.task_queue import enqueue_task, EVENT_STREAM_PREFIX, TASK_STREAM
+
+        calls = []
+        mock_redis = MagicMock()
+
+        async def fake_delete(key):
+            calls.append(("delete", key))
+            return 1
+
+        async def fake_xadd(stream, fields, **kwargs):
+            calls.append(("xadd", stream))
+            return "1-0"
+
+        mock_redis.delete = AsyncMock(side_effect=fake_delete)
+        mock_redis.xadd = AsyncMock(side_effect=fake_xadd)
+
+        reused = "11111111-1111-4111-8111-111111111111"
+        with patch("agent.task_queue._get_redis", return_value=mock_redis):
+            task_id = await enqueue_task(
+                messages=[{"type": "human", "content": "需求确认"}],
+                initial_search_query_count=3,
+                max_research_loops=3,
+                reasoning_model="qwen-test",
+                plan_status="confirmed",
+                plan="旧计划",
+                task_id=reused,
+            )
+
+        assert task_id == reused
+        assert calls == [
+            ("delete", f"{EVENT_STREAM_PREFIX}:{reused}"),
+            ("xadd", TASK_STREAM),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_new_task_id_does_not_delete_events(self):
+        """新生成 task_id 不应额外执行 DEL。"""
+        from agent.task_queue import enqueue_task
+
+        mock_redis = MagicMock()
+        mock_redis.delete = AsyncMock()
+        mock_redis.xadd = AsyncMock(return_value="1-0")
+
+        with patch("agent.task_queue._get_redis", return_value=mock_redis):
+            await enqueue_task(
+                messages=[{"type": "human", "content": "新问题"}],
+                initial_search_query_count=3,
+                max_research_loops=3,
+                reasoning_model="qwen-test",
+            )
+
+        mock_redis.delete.assert_not_called()
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # read_task_events 测试

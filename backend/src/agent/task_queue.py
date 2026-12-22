@@ -114,8 +114,15 @@ async def enqueue_task(
     如果传入 task_id 则复用，否则生成新的 UUID。
     """
     r = await _get_redis()
+    reused = bool(task_id)
     if not task_id:
         task_id = str(uuid.uuid4())
+    if reused:
+        # 复用 task_id 表示同一会话开启新一轮（Plan 确认/追问/failed 重问）。
+        # 必须先清空旧事件流：SSE 从 "0" 回放，若保留上一轮终态事件，
+        # 新连接会立即回放旧终态并关闭，收不到本轮输出。DEL 在 XADD 之前
+        # 保证 worker 尚未消费，不存在误删本轮事件的竞态。
+        await r.delete(f"{EVENT_STREAM_PREFIX}:{task_id}")
     task_payload = json.dumps({
         "task_id": task_id,
         "messages": messages,
