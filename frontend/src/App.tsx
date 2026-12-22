@@ -20,6 +20,18 @@ const SIDEBAR_PAGE_SIZE = 50;
 /** 刷新恢复用的 sessionStorage 键（D13：会话级记忆，不上路由） */
 const ACTIVE_THREAD_STORAGE_KEY = "dr_active_thread";
 
+/** 从消息列表挑选计划内容：优先 metadata.kind==="plan" 的历史 plan 消息，回退最后一条 AI 消息 */
+function pickPlanContent(
+  messages: Array<{ type: string; content: string; metadata?: Record<string, any> | null }>
+): string {
+  const planMsg = [...messages]
+    .reverse()
+    .find(m => m.type === "ai" && m.metadata?.kind === "plan");
+  if (planMsg) return planMsg.content;
+  const lastAiMsg = [...messages].reverse().find(m => m.type === "ai");
+  return lastAiMsg?.content || "";
+}
+
 export default function App() {
   const [processedEventsTimeline, setProcessedEventsTimeline] = useState<
     ProcessedEvent[]
@@ -48,6 +60,8 @@ export default function App() {
   const prevStreamLoadingRef = useRef(false);
   /** 刷新恢复只在 mount 执行一次（StrictMode 双执行保护） */
   const restoredRef = useRef(false);
+  /** 已汇入 timeline 的 researchStream.events 数量（防重连回放/重复渲染导致 O(n²) 重复条目） */
+  const processedStreamEventsRef = useRef(0);
   const thread = useStream<{
     messages: Message[];
     initial_search_query_count: number;
@@ -141,9 +155,29 @@ export default function App() {
     }
   }, [thread.messages, thread.isLoading, processedEventsTimeline]);
 
+  // 同步当前会话状态（submit 置 running；终态事件到达时更新，避免历史加载后状态过期）
+  useEffect(() => {
+    const events = researchStream.events;
+    if (events.length === 0) return;
+    const last = events[events.length - 1];
+    if (last.task_paused) {
+      setActiveConversationStatus("paused");
+    } else if (last.finalize_answer) {
+      setActiveConversationStatus("completed");
+    } else if (last.error) {
+      setActiveConversationStatus("failed");
+    }
+  }, [researchStream.events]);
+
   // 将异步通道的事件汇入 ActivityTimeline（与 useStream 的 onUpdateEvent 逻辑一致）
   useEffect(() => {
-    for (const event of researchStream.events) {
+    const events = researchStream.events;
+    if (events.length < processedStreamEventsRef.current) {
+      processedStreamEventsRef.current = 0; // 事件流被重置（新提交/重连/切换会话）
+    }
+    const newEvents = events.slice(processedStreamEventsRef.current);
+    processedStreamEventsRef.current = events.length;
+    for (const event of newEvents) {
       let processedEvent: ProcessedEvent | null = null;
       if (event.generate_plan) {
         processedEvent = {
@@ -190,6 +224,7 @@ export default function App() {
       if (!submittedInputValue.trim()) return;
       setProcessedEventsTimeline([]);
       hasFinalizeEventOccurredRef.current = false;
+      setActiveConversationStatus("running");
 
       // 保存 effort/model 以备后续使用
       if (effort) setSavedEffort(effort);
@@ -205,8 +240,7 @@ export default function App() {
       if (researchStream.messages.length > 0
           && (submittedInputValue.includes("需求确认") || submittedInputValue.includes("开始研究"))
           && researchStream.messages.some(m => m.type === "ai")) {
-        const lastAiMsg = [...researchStream.messages].reverse().find(m => m.type === "ai");
-        const planContent = lastAiMsg?.content || "";
+        const planContent = pickPlanContent(researchStream.messages);
         researchStream.submit(submittedInputValue, savedEffort, savedModel, {
           plan: planContent,
           planStatus: "confirmed",
@@ -216,8 +250,7 @@ export default function App() {
 
       // 场景 3: 后续追问/需求补充 → 传递已有 plan + confirmed，跳过 generate_plan，进入 confirm_plan 评估
       if (researchStream.messages.length > 0) {
-        const lastAiMsg = [...researchStream.messages].reverse().find(m => m.type === "ai");
-        const planContent = lastAiMsg?.content || "";
+        const planContent = pickPlanContent(researchStream.messages);
         researchStream.submit(submittedInputValue, savedEffort, savedModel, {
           plan: planContent,
           planStatus: "confirmed",
@@ -335,12 +368,13 @@ export default function App() {
     }
   }, [researchStream]);
 
-  /** 删除会话：API 删除 → 刷新列表；删的是激活会话 → 回欢迎屏 */
+  /** 删除会话：API 删除 → 刷新列表；删的是激活会话 → 回欢迎屏（删除失败不改动当前状态） */
   const handleDeleteConversation = useCallback(async (threadId: string) => {
     try {
       await deleteConversation(threadId);
     } catch (err) {
       console.error("删除会话失败:", err);
+      return;
     }
     if (threadId === activeThreadId) {
       handleNewConversation();

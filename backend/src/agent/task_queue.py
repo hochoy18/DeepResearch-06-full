@@ -197,8 +197,21 @@ async def _process_one_task(r: redis.Redis) -> None:
     logger.info(f"[TaskQueue] 开始执行任务 task_id={task_id[:8]}...")
 
     try:
-        # 持久化函数延迟导入（便于测试 monkeypatch；写库失败函数内自行降级，D8）
-        from agent.db.persistence import mark_conversation_status, persist_ai_message
+        # 持久化函数延迟导入（便于测试 monkeypatch；写库失败函数内自行降级，D8）。
+        # 导入本身失败也不得阻断研究链路：降级为 no-op（D8）
+        try:
+            from agent.db.persistence import mark_conversation_status, persist_ai_message
+        except Exception as exc:
+            logger.warning(
+                f"[持久化] 导入持久化模块失败，研究链路降级继续 "
+                f"({type(exc).__name__}): {exc}"
+            )
+
+            async def persist_ai_message(*args, **kwargs):
+                return False
+
+            async def mark_conversation_status(*args, **kwargs):
+                return False
 
         # 落库素材：随事件流捕获最近一次来源列表与 plan 内容
         last_sources: list = []
@@ -343,6 +356,7 @@ async def _process_one_task(r: redis.Redis) -> None:
             # 落库失败事件照发——D8 直播可用性优先）
             event_msg["id"] = lc_id
             event_msg["metadata"] = {
+                "kind": "final",
                 "sources": last_sources,
                 "model": model_name,
                 "elapsed_ms": elapsed_ms,
@@ -372,7 +386,12 @@ async def _process_one_task(r: redis.Redis) -> None:
             pause_event: dict = {"task_paused": True, "id": lc_id}
             if last_plan:
                 pause_event["messages"] = [
-                    {"content": last_plan, "type": "ai", "id": lc_id}
+                    {
+                        "content": last_plan,
+                        "type": "ai",
+                        "id": lc_id,
+                        "metadata": {"kind": "plan"},
+                    }
                 ]
             pause_json = json.dumps(pause_event, default=str, ensure_ascii=False)
             await r.xadd(
@@ -383,16 +402,30 @@ async def _process_one_task(r: redis.Redis) -> None:
 
     except Exception as exc:
         logger.error(f"[TaskQueue] 任务失败 task_id={task_id[:8]}... ({type(exc).__name__}): {exc}")
-        # 将错误作为事件推送给前端
-        error_json = json.dumps({"error": str(exc)}, ensure_ascii=False)
-        await r.xadd(
-            f"{EVENT_STREAM_PREFIX}:{task_id}",
-            {"event": error_json},
-            maxlen=EVENT_STREAM_MAXLEN,
-        )
-        # 会话状态机：执行出错 → failed（已落库的 human 消息保留，spec：执行失败标记）
-        from agent.db.persistence import mark_conversation_status
-        await mark_conversation_status(task_id, "failed")
+        # 将错误作为事件推送给前端；事件推送失败不得阻断状态落库
+        try:
+            error_json = json.dumps({"error": str(exc)}, ensure_ascii=False)
+            await r.xadd(
+                f"{EVENT_STREAM_PREFIX}:{task_id}",
+                {"event": error_json},
+                maxlen=EVENT_STREAM_MAXLEN,
+            )
+        except Exception as xadd_exc:
+            logger.warning(
+                f"[TaskQueue] 错误事件推送失败 task_id={task_id[:8]}... "
+                f"({type(xadd_exc).__name__}): {xadd_exc}"
+            )
+        # 会话状态机：执行出错 → failed（已落库的 human 消息保留，spec：执行失败标记）；
+        # unless_completed：已完成落库后事件推送失败时，不把 completed 回写覆盖为 failed
+        try:
+            await mark_conversation_status(
+                task_id, "failed", unless_completed=True
+            )
+        except Exception as persist_exc:
+            logger.warning(
+                f"[持久化] 标记 failed 失败 task_id={task_id[:8]}... "
+                f"({type(persist_exc).__name__}): {persist_exc}"
+            )
 
     finally:
         # 确认消息已处理

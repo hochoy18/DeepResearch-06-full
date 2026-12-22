@@ -183,7 +183,7 @@ GET /api/conversations?limit=50&offset=0
 GET /api/conversations/{thread_id}/messages
 ```
 
-返回会话摘要与全部消息，消息按会话内序号 `seq` 升序。`type` 由存储的 role 直出（`human` / `ai`）；`client_id` 为消息在产生侧的稳定标识（human=前端计数器 id，ai=checkpoint 消息 id）；`metadata` 为元数据列内容原样透出（human 消息通常为 `null`；plan 消息形如 `{"kind": "plan"}`；最终报告含 `kind/sources/model/elapsed_ms`）。
+返回会话摘要与全部消息，消息按会话内序号 `seq` 升序。`type` 由存储的 role 直出（`human` / `ai`）；`client_id` 为消息在产生侧的稳定标识（human=前端计数器 id，ai=checkpoint 消息 id）；`metadata` 为元数据列内容原样透出（human 消息通常为 `null`；plan 消息形如 `{"kind": "plan"}`；最终报告含 `kind/sources/model/elapsed_ms/sources_count`）。
 
 响应示例（200）：
 
@@ -218,7 +218,8 @@ GET /api/conversations/{thread_id}/messages
         "kind": "final",
         "sources": [{"url": "https://example.com/1", "title": "来源1"}],
         "model": "qwen-plus-latest",
-        "elapsed_ms": 672341
+        "elapsed_ms": 672341,
+        "sources_count": 1
       }
     }
   ]

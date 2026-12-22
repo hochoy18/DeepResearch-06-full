@@ -48,17 +48,25 @@ interface UseResearchStreamReturn {
   reconnectStream: (threadId: string) => void;
 }
 
-/** 从 task_paused 事件宽松提取消息 id/metadata（兼容对象形态与顶层 id，字段可能缺失） */
-function extractPausedExtras(raw: any): { id: string | null; metadata: Record<string, any> | null } {
+/** 从 task_paused 事件宽松提取消息 id/content/metadata（兼容对象形态与顶层字段） */
+function extractPausedExtras(raw: any): {
+  id: string | null;
+  metadata: Record<string, any> | null;
+  content: string | null;
+} {
   const tp = raw?.task_paused;
-  if (tp && typeof tp === "object") {
-    const msg = Array.isArray(tp.messages) ? tp.messages[0] : undefined;
-    return {
-      id: msg?.id || tp.id || raw.message_id || raw.id || null,
-      metadata: msg?.metadata ?? tp.metadata ?? null,
-    };
-  }
-  return { id: raw?.message_id || raw?.id || null, metadata: null };
+  const container = tp && typeof tp === "object" ? tp : {};
+  const messages = Array.isArray(container.messages)
+    ? container.messages
+    : Array.isArray(raw?.messages)
+      ? raw.messages
+      : [];
+  const msg = messages[0];
+  return {
+    id: msg?.id || container.id || raw?.message_id || raw?.id || null,
+    metadata: msg?.metadata ?? container.metadata ?? raw?.metadata ?? null,
+    content: typeof msg?.content === "string" ? msg.content : null,
+  };
 }
 
 export function useResearchStream(): UseResearchStreamReturn {
@@ -192,12 +200,12 @@ export function useResearchStream(): UseResearchStreamReturn {
 
     // task_paused 终态（等待 Plan 确认，后续继续用本 hook 提交确认）
     if (event.task_paused) {
-      // 从缓存的 generate_plan 事件中获取计划内容
-      const { id: pausedId, metadata } = extractPausedExtras(raw);
+      // 优先取缓存的 generate_plan；回放中 generate_plan 可能已被 maxlen 裁剪，
+      // 此时回退到 task_paused 事件携带的 plan 内容（m1），再回退到已有气泡
+      const { id: pausedId, metadata, content: pausedContent } = extractPausedExtras(raw);
       const id: string = pausedId || String(++messageIdCounter.current);
       const existing = messagesRef.current.find(m => m.id === id);
-      // 回放中 generate_plan 可能已被 maxlen 裁剪，planRef 为空时不用空内容覆盖已有气泡
-      const planContent = planRef.current || existing?.content || "";
+      const planContent = planRef.current || pausedContent || existing?.content || "";
       const existed = upsertMessageById({
         type: "ai",
         content: planContent,
@@ -288,8 +296,8 @@ export function useResearchStream(): UseResearchStreamReturn {
           max_research_loops,
           reasoning_model: model,
         };
-        if (extra?.plan) {
-          body.plan = extra.plan;
+        if (extra?.plan || extra?.planStatus) {
+          if (extra.plan) body.plan = extra.plan;
           body.plan_status = extra.planStatus || "confirmed";
         }
         // 后续提交回传同一个 task_id，使后端复用 LangGraph checkpoint

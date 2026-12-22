@@ -422,6 +422,7 @@ class TestProcessOneTaskPersistence:
         assert msg0["content"] == "# 最终报告"
         assert msg0["id"] == "lc-final-001"
         assert msg0["metadata"] == {
+            "kind": "final",
             "sources": sources,
             "model": "qwen-test",
             "elapsed_ms": kwargs["elapsed_ms"],
@@ -478,6 +479,7 @@ class TestProcessOneTaskPersistence:
         assert paused[0]["id"] == "lc-plan-001"
         assert paused[0]["messages"][0]["id"] == "lc-plan-001"
         assert paused[0]["messages"][0]["content"] == plan_text
+        assert paused[0]["messages"][0]["metadata"] == {"kind": "plan"}
 
     @pytest.mark.asyncio
     async def test_astream_failure_marks_failed_and_emits_error(self, monkeypatch):
@@ -492,7 +494,7 @@ class TestProcessOneTaskPersistence:
         await task_queue._process_one_task(mock_redis)
 
         mocks["mark_conversation_status"].assert_awaited_once_with(
-            "task-persist-001", "failed"
+            "task-persist-001", "failed", unless_completed=True
         )
         mocks["persist_ai_message"].assert_not_awaited()
         events = _streamed_events(mock_redis)
@@ -529,3 +531,48 @@ class TestProcessOneTaskPersistence:
         finalize = [e for e in events if "finalize_answer" in e]
         assert len(finalize) == 1
         assert finalize[0]["finalize_answer"]["messages"][0]["id"] == lc_id
+
+    @pytest.mark.asyncio
+    async def test_persist_failure_still_emits_finalize_event(self, monkeypatch):
+        """落库返回 False：完成事件照发（D8 / spec：落库失败时事件照发）."""
+        from langchain_core.messages import AIMessage
+
+        from agent import task_queue
+
+        report = AIMessage(content="# 最终报告", id="lc-final-001")
+        graph = _FakeGraph(
+            events=[
+                ((), {"write": {"messages": [report], "sources_gathered": []}}),
+            ],
+            state_messages=[report],
+        )
+        mock_redis = _make_mock_redis(_make_task_payload())
+        mocks = _install_persistence_mocks(monkeypatch)
+        mocks["persist_ai_message"].return_value = False
+        monkeypatch.setattr("agent.task_queue._get_graph", AsyncMock(return_value=graph))
+
+        await task_queue._process_one_task(mock_redis)
+
+        events = _streamed_events(mock_redis)
+        finalize = [e for e in events if "finalize_answer" in e]
+        assert len(finalize) == 1
+        assert finalize[0]["finalize_answer"]["messages"][0]["id"] == "lc-final-001"
+        mock_redis.xack.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_error_event_xadd_failure_still_marks_failed(self, monkeypatch):
+        """错误事件推送失败（Redis 异常）：仍标记 failed 且任务 ACK（m5）."""
+        from agent import task_queue
+
+        graph = _FakeGraph(events=[RuntimeError("LLM 调用超时")])
+        mock_redis = _make_mock_redis(_make_task_payload())
+        mock_redis.xadd = AsyncMock(side_effect=RuntimeError("redis 不可用"))
+        mocks = _install_persistence_mocks(monkeypatch)
+        monkeypatch.setattr("agent.task_queue._get_graph", AsyncMock(return_value=graph))
+
+        await task_queue._process_one_task(mock_redis)
+
+        mocks["mark_conversation_status"].assert_awaited_once_with(
+            "task-persist-001", "failed", unless_completed=True
+        )
+        mock_redis.xack.assert_awaited_once()

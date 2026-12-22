@@ -1,4 +1,4 @@
-"""提交入口 → 持久化流程测试（tasks 2.5）.
+"""提交入口 → 持久化流程测试（tasks 2.5 + 集成 review 修复）.
 
 TestClient 挂真实 FastAPI app（不进 lifespan，避免启动 worker/触碰 Redis）：
   - monkeypatch agent.auth.middleware.get_session 伪造已登录；
@@ -6,7 +6,8 @@ TestClient 挂真实 FastAPI app（不进 lifespan，避免启动 worker/触碰 
   - monkeypatch agent.db.engine.get_session_factory 把持久化层的默认
     会话工厂指向内存 SQLite（persistence 函数内惰性 import，补丁生效）。
 
-验证提交链路的会话落库与降级语义（设计 D3/D8，spec「数据库故障降级」）。
+验证提交链路的会话落库、归属校验、先落库后入队与降级语义
+（设计 D3/D8，spec「数据库故障降级」/ 归属语义）。
 """
 from unittest.mock import AsyncMock
 
@@ -46,18 +47,35 @@ async def _setup_client(monkeypatch, sqlite_factory, enqueue_side_effect=None):
         "agent.db.engine.get_session_factory", lambda: sqlite_factory
     )
 
-    # mock 任务入队（不触碰真实 Redis）
+    # mock 任务入队（不触碰真实 Redis）：默认回显传入 task_id
     from agent import app as app_module
 
     if enqueue_side_effect is not None:
         mock_enqueue = AsyncMock(side_effect=enqueue_side_effect)
     else:
-        mock_enqueue = AsyncMock(return_value=FAKE_TASK_ID)
+        async def _echo_enqueue(**kwargs):
+            return kwargs.get("task_id") or FAKE_TASK_ID
+
+        mock_enqueue = AsyncMock(side_effect=_echo_enqueue)
     monkeypatch.setattr(app_module, "enqueue_task", mock_enqueue)
 
     client = TestClient(app_module.app)
     client.cookies.set("session_id", "fake-session-id")
     return client, user_id, mock_enqueue
+
+
+async def _add_conversation(sqlite_factory, *, thread_id: str, user_id: int,
+                            tenant_id: int, status: str = "completed") -> None:
+    async with sqlite_factory() as session:
+        session.add(Conversation(
+            thread_id=thread_id,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            title="已有会话",
+            status=status,
+            reasoning_model="qwen-test",
+        ))
+        await session.commit()
 
 
 class TestSubmitResearchPersistence:
@@ -67,26 +85,29 @@ class TestSubmitResearchPersistence:
     async def test_submit_200_creates_running_conversation(
         self, monkeypatch, sqlite_factory
     ):
-        """提交成功：200 + 响应体不变，会话 running、human 已落库（spec：首次提交创建会话）."""
+        """提交成功：200 + 会话 running、human 已落库（先落库后入队，D3）."""
         client, user_id, mock_enqueue = await _setup_client(monkeypatch, sqlite_factory)
 
         resp = client.post("/api/research", json=SUBMIT_BODY)
 
         assert resp.status_code == 200
-        assert resp.json() == {
-            "task_id": FAKE_TASK_ID,
-            "stream_url": f"/api/research/{FAKE_TASK_ID}/stream",
+        payload = resp.json()
+        task_id = payload["task_id"]
+        assert len(task_id) == 36  # 服务端生成的 UUID
+        assert payload == {
+            "task_id": task_id,
+            "stream_url": f"/api/research/{task_id}/stream",
         }
 
-        # 入队参数透传（前端未回传 task_id → 空串由后端生成，此处被 mock）
+        # 入队参数透传：入队前已生成 task_id 并落库
         mock_enqueue.assert_awaited_once()
         assert mock_enqueue.await_args.kwargs["reasoning_model"] == "qwen-test"
-        assert mock_enqueue.await_args.kwargs["task_id"] == ""
+        assert mock_enqueue.await_args.kwargs["task_id"] == task_id
 
         # 会话与消息已落库
         async with sqlite_factory() as session:
             conv = (await session.execute(
-                select(Conversation).where(Conversation.thread_id == FAKE_TASK_ID)
+                select(Conversation).where(Conversation.thread_id == task_id)
             )).scalar_one()
             assert conv.status == "running"
             assert conv.user_id == user_id
@@ -104,7 +125,7 @@ class TestSubmitResearchPersistence:
     async def test_enqueue_failure_503_without_conversation(
         self, monkeypatch, sqlite_factory
     ):
-        """入队失败：503，且不落任何会话行（先入队、后写库）."""
+        """入队失败：503，补偿清理刚落的会话行（spec：入队成功才创建会话）."""
         client, _, _ = await _setup_client(
             monkeypatch, sqlite_factory,
             enqueue_side_effect=RuntimeError("redis 不可用"),
@@ -134,7 +155,7 @@ class TestSubmitResearchPersistence:
         resp = client.post("/api/research", json=SUBMIT_BODY)
 
         assert resp.status_code == 200
-        assert resp.json()["task_id"] == FAKE_TASK_ID
+        assert resp.json()["task_id"]
         boom.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -147,3 +168,141 @@ class TestSubmitResearchPersistence:
 
         assert resp.status_code == 401
         mock_enqueue.assert_not_awaited()
+
+
+class TestSubmitOwnershipAndStream:
+    """客户端回传 task_id 的归属校验 + SSE 流归属校验（M1/m6）."""
+
+    @pytest.mark.asyncio
+    async def test_foreign_task_id_returns_404_without_enqueue(
+        self, monkeypatch, sqlite_factory
+    ):
+        """携带他人会话 task_id 提交：404，不入队、不改写他人会话."""
+        client, _, mock_enqueue = await _setup_client(monkeypatch, sqlite_factory)
+        async with sqlite_factory() as session:
+            lisi = (await session.execute(
+                select(User).where(User.username == "lisi")
+            )).scalar_one()
+            lisi_id, lisi_tenant = lisi.id, lisi.tenant_id
+        await _add_conversation(
+            sqlite_factory, thread_id="foreign-thread",
+            user_id=lisi_id, tenant_id=lisi_tenant,
+        )
+
+        body = {**SUBMIT_BODY, "task_id": "foreign-thread"}
+        resp = client.post("/api/research", json=body)
+
+        assert resp.status_code == 404
+        assert resp.json() == {"error": "会话不存在"}
+        mock_enqueue.assert_not_awaited()
+        async with sqlite_factory() as session:
+            conv = (await session.execute(
+                select(Conversation).where(Conversation.thread_id == "foreign-thread")
+            )).scalar_one()
+            assert conv.status == "completed"
+            assert await _count_messages(session) == 0
+
+    @pytest.mark.asyncio
+    async def test_missing_task_id_returns_404_and_does_not_resurrect(
+        self, monkeypatch, sqlite_factory
+    ):
+        """已删除会话的 task_id 再次提交：404，不重建会话行（m6）."""
+        client, _, mock_enqueue = await _setup_client(monkeypatch, sqlite_factory)
+        body = {**SUBMIT_BODY, "task_id": "deleted-thread"}
+
+        resp = client.post("/api/research", json=body)
+
+        assert resp.status_code == 404
+        mock_enqueue.assert_not_awaited()
+        async with sqlite_factory() as session:
+            assert (await session.execute(
+                select(func.count()).select_from(Conversation)
+            )).scalar() == 0
+
+    @pytest.mark.asyncio
+    async def test_own_followup_reuses_conversation_and_appends(
+        self, monkeypatch, sqlite_factory
+    ):
+        """回传本人会话 task_id：200，复用原会话并追加新 human 消息."""
+        client, user_id, mock_enqueue = await _setup_client(monkeypatch, sqlite_factory)
+        async with sqlite_factory() as session:
+            tenant_id = (await session.execute(
+                select(User.tenant_id).where(User.id == user_id)
+            )).scalar_one()
+        await _add_conversation(
+            sqlite_factory, thread_id="own-thread",
+            user_id=user_id, tenant_id=tenant_id, status="completed",
+        )
+        body = {
+            **SUBMIT_BODY,
+            "task_id": "own-thread",
+            "messages": [
+                {"type": "human", "content": "分析AI芯片市场趋势", "id": "1"},
+                {"type": "human", "content": "继续追问", "id": "2"},
+            ],
+        }
+
+        resp = client.post("/api/research", json=body)
+
+        assert resp.status_code == 200
+        assert resp.json()["task_id"] == "own-thread"
+        mock_enqueue.assert_awaited_once()
+        assert mock_enqueue.await_args.kwargs["task_id"] == "own-thread"
+        async with sqlite_factory() as session:
+            conv = (await session.execute(
+                select(Conversation).where(Conversation.thread_id == "own-thread")
+            )).scalar_one()
+            assert conv.status == "running"
+
+    @pytest.mark.asyncio
+    async def test_stream_foreign_task_returns_404(
+        self, monkeypatch, sqlite_factory
+    ):
+        """订阅他人会话事件流：404（防越权订阅）."""
+        from agent import app as app_module
+
+        client, _, _ = await _setup_client(monkeypatch, sqlite_factory)
+
+        async def _empty_events(task_id, last_event_id="0"):
+            if False:  # pragma: no cover - 空异步生成器
+                yield ""
+
+        monkeypatch.setattr(app_module, "read_task_events", _empty_events)
+        async with sqlite_factory() as session:
+            lisi = (await session.execute(
+                select(User).where(User.username == "lisi")
+            )).scalar_one()
+            lisi_id, lisi_tenant = lisi.id, lisi.tenant_id
+        await _add_conversation(
+            sqlite_factory, thread_id="foreign-stream",
+            user_id=lisi_id, tenant_id=lisi_tenant,
+        )
+
+        resp = client.get("/api/research/foreign-stream/stream")
+
+        assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_stream_missing_conversation_allowed(
+        self, monkeypatch, sqlite_factory
+    ):
+        """会话行缺失（进行中会话被删除）：事件流直播不受影响（spec）."""
+        from agent import app as app_module
+
+        client, _, _ = await _setup_client(monkeypatch, sqlite_factory)
+
+        async def _empty_events(task_id, last_event_id="0"):
+            if False:  # pragma: no cover - 空异步生成器
+                yield ""
+
+        monkeypatch.setattr(app_module, "read_task_events", _empty_events)
+
+        resp = client.get("/api/research/deleted-running/stream")
+
+        assert resp.status_code == 200
+
+
+async def _count_messages(session) -> int:
+    return (await session.execute(
+        select(func.count()).select_from(Message)
+    )).scalar()

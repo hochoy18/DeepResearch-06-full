@@ -13,6 +13,7 @@ from sqlalchemy import func, select, update
 from agent.db.init_db import DEFAULT_TENANT, seed_defaults
 from agent.db.models import Conversation, Message, Tenant, User
 from agent.db.persistence import (
+    discard_new_conversation,
     mark_conversation_status,
     persist_ai_message,
     persist_submit,
@@ -189,6 +190,63 @@ class TestPersistSubmit:
         assert [m.seq for m in msgs] == [1, 2]
 
     @pytest.mark.asyncio
+    async def test_foreign_user_cannot_write_conversation(self, sqlite_factory):
+        """会话归属其他用户：不更新、不追加消息（M1：禁止跨用户写入）."""
+        await _seed_user(sqlite_factory)
+        async with sqlite_factory() as session:
+            zhangsan = (await session.execute(
+                select(User).where(User.username == "zhangsan")
+            )).scalar_one()
+            lisi = (await session.execute(
+                select(User).where(User.username == "lisi")
+            )).scalar_one()
+
+        thread = "thread-owned-by-zhangsan"
+        await persist_submit(
+            user_id=zhangsan.id,
+            thread_id=thread,
+            messages=[{"type": "human", "content": "原问题", "id": "1"}],
+            reasoning_model="qwen-test",
+            session_factory=sqlite_factory,
+        )
+
+        # lisi 携带 zhangsan 的 thread_id 提交：写入应被跳过
+        await persist_submit(
+            user_id=lisi.id,
+            thread_id=thread,
+            messages=[
+                {"type": "human", "content": "原问题", "id": "1"},
+                {"type": "human", "content": "越权追问", "id": "2"},
+            ],
+            reasoning_model="qwen-hack",
+            session_factory=sqlite_factory,
+            allow_create=False,
+        )
+
+        conv = await _conversation_of(sqlite_factory, thread)
+        assert conv.user_id == zhangsan.id
+        assert conv.reasoning_model == "qwen-test"
+        msgs = await _messages_of(sqlite_factory, thread)
+        assert [m.content for m in msgs] == ["原问题"]
+
+    @pytest.mark.asyncio
+    async def test_allow_create_false_does_not_resurrect_deleted(self, sqlite_factory):
+        """客户端回传的旧会话标识对应行已删除：不再重建（m6 删除不复活）."""
+        _, user_id = await _seed_user(sqlite_factory)
+
+        await persist_submit(
+            user_id=user_id,
+            thread_id="thread-deleted",
+            messages=[{"type": "human", "content": "迟到追问", "id": "2"}],
+            reasoning_model="qwen-test",
+            session_factory=sqlite_factory,
+            allow_create=False,
+        )
+
+        assert await _count_all(sqlite_factory, Conversation) == 0
+        assert await _count_all(sqlite_factory, Message) == 0
+
+    @pytest.mark.asyncio
     async def test_unknown_user_skipped_without_raise(self, sqlite_factory):
         """用户不存在：查不到 tenant_id → warning 跳过，不落任何行、不抛（设计 D8）."""
         await persist_submit(
@@ -278,6 +336,7 @@ class TestPersistAiMessage:
         assert ai.client_message_id == "lc-final-001"  # 对齐 checkpoint id（D5）
         assert ai.seq == 2                              # 接续 MAX(seq)+1
         assert ai.meta == {
+            "kind": "final",
             "sources": sources,
             "model": "qwen-test",
             "elapsed_ms": 4321,
@@ -357,3 +416,57 @@ class TestMarkConversationStatus:
         await mark_conversation_status("thread-nonexistent", "failed",
                                        session_factory=sqlite_factory)
         assert await _count_all(sqlite_factory, Conversation) == 0
+
+    @pytest.mark.asyncio
+    async def test_unless_completed_does_not_overwrite_completed(self, sqlite_factory):
+        """unless_completed=True：completed 不被 failed 覆盖（m5）."""
+        _, user_id = await _seed_user(sqlite_factory)
+        thread = "thread-completed-guard"
+        await persist_submit(user_id, thread,
+                             [{"type": "human", "content": "提问", "id": "1"}],
+                             "", session_factory=sqlite_factory)
+        await persist_ai_message(thread, "报告", "lc-x", "final",
+                                 session_factory=sqlite_factory)
+        assert (await _conversation_of(sqlite_factory, thread)).status == "completed"
+
+        hit = await mark_conversation_status(
+            thread, "failed", session_factory=sqlite_factory, unless_completed=True
+        )
+        assert hit is False
+        assert (await _conversation_of(sqlite_factory, thread)).status == "completed"
+
+
+class TestDiscardNewConversation:
+    """入队失败补偿清理（spec：首次提交入队成功才创建会话）."""
+
+    @pytest.mark.asyncio
+    async def test_discard_removes_conversation_and_messages(self, sqlite_factory):
+        _, user_id = await _seed_user(sqlite_factory)
+        await persist_submit(user_id, "thread-discard",
+                             [{"type": "human", "content": "提问", "id": "1"}],
+                             "", session_factory=sqlite_factory)
+
+        ok = await discard_new_conversation(user_id, "thread-discard",
+                                            session_factory=sqlite_factory)
+        assert ok is True
+        assert await _count_all(sqlite_factory, Conversation) == 0
+        assert await _count_all(sqlite_factory, Message) == 0
+
+    @pytest.mark.asyncio
+    async def test_discard_does_not_remove_foreign_conversation(self, sqlite_factory):
+        await _seed_user(sqlite_factory)
+        async with sqlite_factory() as session:
+            zhangsan = (await session.execute(
+                select(User).where(User.username == "zhangsan")
+            )).scalar_one()
+            lisi = (await session.execute(
+                select(User).where(User.username == "lisi")
+            )).scalar_one()
+        await persist_submit(zhangsan.id, "thread-keep",
+                             [{"type": "human", "content": "提问", "id": "1"}],
+                             "", session_factory=sqlite_factory)
+
+        ok = await discard_new_conversation(lisi.id, "thread-keep",
+                                            session_factory=sqlite_factory)
+        assert ok is False
+        assert await _count_all(sqlite_factory, Conversation) == 1

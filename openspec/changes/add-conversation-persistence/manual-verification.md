@@ -160,6 +160,15 @@ curl -s -o /dev/null -w 'messages=%{http_code}\n' -b /tmp/lisi.cookies \
 curl -s -o /dev/null -w 'delete=%{http_code}\n' -b /tmp/lisi.cookies -X DELETE \
   http://127.0.0.1:2024/api/conversations/<ZHANGSAN_TID>
 # 预期：delete=404
+# 写路径与事件流同样不可越权（复用 zhangsan 的 task_id 提交 / 订阅其事件流）
+curl -s -o /dev/null -w 'submit=%{http_code}\n' -b /tmp/lisi.cookies \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"type":"human","content":"越权追问","id":"99"}],"task_id":"<ZHANGSAN_TID>"}' \
+  http://127.0.0.1:2024/api/research
+# 预期：submit=404（响应体 {"error":"会话不存在"}），且 zhangsan 会话无新增消息
+curl -s -o /dev/null -w 'stream=%{http_code}\n' -b /tmp/lisi.cookies \
+  http://127.0.0.1:2024/api/research/<ZHANGSAN_TID>/stream
+# 预期：stream=404
 ```
 
 **SQL / 预期**

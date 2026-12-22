@@ -47,6 +47,7 @@ export const InputForm = forwardRef<any, InputFormProps>(({
       setInternalInputValue(value);
     },
     submitInput(value: string) {
+      if (isLoading) return;
       const currentEffort = effort;
       const currentModel = model;
       if (value.trim()) {
@@ -54,11 +55,12 @@ export const InputForm = forwardRef<any, InputFormProps>(({
         setInternalInputValue("");
       }
     },
-  }), [effort, model, onSubmit]);
+  }), [effort, model, onSubmit, isLoading]);
 
   const handleInternalSubmit = (e?: React.FormEvent) => {
     console.log('handleInternalSubmit exectued.....');
     if (e) e.preventDefault();
+    if (isLoading) return;
     if (!internalInputValue.trim()) return;
     onSubmit(internalInputValue, effort, model);
     setInternalInputValue("");

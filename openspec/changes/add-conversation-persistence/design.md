@@ -59,7 +59,7 @@ Redis session 加 tenant_id 需处理旧会话兼容，收益为零（本期无�
 reconnectStream 复用抽出的 `handleStreamEvent`；EventSource 从 0 回放整个事件流（maxlen 500、24h，可接受）。finalize_answer 与 task_paused 事件均携带 D5 的消息 id，前端按 id 去重（已存在则替换不追加），回放不产生重复气泡。
 
 ### D12. 历史 API 归属语义
-不存在与非本人统一 404（防枚举探测）；鉴权完全复用 AuthMiddleware（新路径不在白名单）；分页 limit 默认 50、上限 100，列表 `updated_at DESC`，message_count 用相关子查询一次取回。
+不存在与非本人统一 404（防枚举探测）；鉴权完全复用 AuthMiddleware（新路径不在白名单）；分页 limit 默认 50、上限 100，列表 `updated_at DESC`，message_count 用相关子查询一次取回。写路径与事件流同理：客户端回传 `task_id` 必须存在且归属当前用户（否则 404，不复活已删除会话），`POST /api/research` 先落会话再入队（入队失败补偿清理新会话），SSE 订阅校验归属（会话行缺失的「删除进行中会话」场景放行直播）。
 
 ### D13. 刷新恢复用 sessionStorage，不上路由
 `dr_active_thread` 键恢复当前会话，改动最小；react-router 路由化（`/c/:threadId`）留 P2（main.tsx 已是 BrowserRouter，后续改造面小）。
