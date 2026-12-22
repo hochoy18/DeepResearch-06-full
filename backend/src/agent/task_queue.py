@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 import uuid
 
 import redis.asyncio as redis
@@ -67,6 +68,31 @@ async def _get_graph():
         _persistent_graph = build_graph(checkpointer=checkpointer)
         logger.info("[TaskQueue] 已创建 AsyncRedisSaver 持久化图（TTL=7天）")
     return _persistent_graph
+
+
+async def _resolve_lc_message_id(graph, config: dict) -> str:
+    """从 checkpoint 取最后一条 AI 消息的 id（设计 D5）.
+
+    与 checkpoint 对齐后，前端追问全量回传时 add_messages reducer 按 id
+    正确去重（修复报告在上下文中重复累积的现存缺陷）；任何失败
+    （checkpoint 缺失/过期、状态中无带 id 的 AI 消息）fallback uuid4，不劣于现状。
+    """
+    try:
+        snapshot = await graph.aget_state(config)
+        state_messages = (snapshot.values or {}).get("messages", []) if snapshot else []
+        ai_messages = [
+            m for m in state_messages
+            if getattr(m, "type", None) == "ai" and getattr(m, "id", None)
+        ]
+        if ai_messages:
+            return ai_messages[-1].id
+        logger.warning("[TaskQueue] checkpoint 中无带 id 的 AI 消息，fallback uuid4")
+    except Exception as exc:
+        logger.warning(
+            f"[TaskQueue] 获取 checkpoint AI 消息 id 失败 "
+            f"({type(exc).__name__}): {exc}，fallback uuid4"
+        )
+    return str(uuid.uuid4())
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -157,10 +183,20 @@ async def _process_one_task(r: redis.Redis) -> None:
     redis_msg_id, payload = messages[0]
     task = json.loads(payload["task"])
     task_id = task["task_id"]
+    # 任务执行计时起点（elapsed_ms 元数据，tasks 2.3）；
+    # 放在取到任务之后，避免把 xreadgroup 的空轮询阻塞算进研究耗时
+    started = time.monotonic()
 
     logger.info(f"[TaskQueue] 开始执行任务 task_id={task_id[:8]}...")
 
     try:
+        # 持久化函数延迟导入（便于测试 monkeypatch；写库失败函数内自行降级，D8）
+        from agent.db.persistence import mark_conversation_status, persist_ai_message
+
+        # 落库素材：随事件流捕获最近一次来源列表与 plan 内容
+        last_sources: list = []
+        last_plan: str = ""
+
         # 重建消息列表（保留完整历史及原始 ID，确保 add_messages 按 ID 正确去重）
         messages = [
             HumanMessage(content=m["content"], id=m.get("id")) if m.get("type") == "human"
@@ -241,6 +277,15 @@ async def _process_one_task(r: redis.Redis) -> None:
             )
             translated_event = {frontend_event_name: node_output}
 
+            # ── 捕获落库素材（tasks 2.3）──────────────────────────────
+            # sources_gathered：research 子图与 write 子图输出都带，按事件序后者
+            #（write 的引用子集）覆盖前者，与最终报告引用的来源一致
+            if isinstance(node_output, dict):
+                if "sources_gathered" in node_output:
+                    last_sources = node_output["sources_gathered"] or []
+                if frontend_event_name == "generate_plan" and "plan" in node_output:
+                    last_plan = node_output["plan"] or ""
+
             # 写入 Redis 事件流（前端根据事件名更新 UI，如气泡的显示，页面文本的合并等等或关闭SSE连接）
             event_json = json.dumps(translated_event, default=str, ensure_ascii=False)
             await r.xadd(
@@ -270,7 +315,32 @@ async def _process_one_task(r: redis.Redis) -> None:
 
         # 判断是正常完成还是暂停在 Plan 确认
         if final_answer_event:
-            # 图正常完成 → 发射 finalize_answer
+            # ── 图正常完成 → 先落库（D3），再发射扩展版 finalize_answer ──
+            event_msg = final_answer_event["finalize_answer"]["messages"][0]
+            model_name = task.get("reasoning_model", "")
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            # D5：消息 id 对齐 checkpoint（失败 fallback uuid4）
+            lc_id = await _resolve_lc_message_id(persistent_graph, config)
+
+            await persist_ai_message(
+                thread_id=task_id,
+                content=event_msg["content"],
+                lc_message_id=lc_id,
+                kind="final",
+                sources=last_sources,
+                model=model_name,
+                elapsed_ms=elapsed_ms,
+            )
+
+            # 扩展事件：messages[0] 附 id + metadata（只增字段，向后兼容；
+            # 落库失败事件照发——D8 直播可用性优先）
+            event_msg["id"] = lc_id
+            event_msg["metadata"] = {
+                "sources": last_sources,
+                "model": model_name,
+                "elapsed_ms": elapsed_ms,
+                "sources_count": len(last_sources),
+            }
             event_json = json.dumps(final_answer_event, default=str, ensure_ascii=False)
             await r.xadd(
                 f"{EVENT_STREAM_PREFIX}:{task_id}",
@@ -278,8 +348,26 @@ async def _process_one_task(r: redis.Redis) -> None:
                 maxlen=EVENT_STREAM_MAXLEN,
             )
         else:
-            # 图执行完毕但未生成最终答案 → 在 Plan 确认处暂停
-            pause_json = json.dumps({"task_paused": True}, ensure_ascii=False)
+            # ── 图执行完毕但未生成最终答案 → 在 Plan 确认处暂停 ──
+            lc_id = await _resolve_lc_message_id(persistent_graph, config)
+
+            # D4：plan 必须落库（刷新恢复后确认流程不断链），再置 paused
+            if last_plan:
+                await persist_ai_message(
+                    thread_id=task_id,
+                    content=last_plan,
+                    lc_message_id=lc_id,
+                    kind="plan",
+                )
+            await mark_conversation_status(task_id, "paused")
+
+            # task_paused 事件附消息 id（D11：前端回放按 id 去重）
+            pause_event: dict = {"task_paused": True, "id": lc_id}
+            if last_plan:
+                pause_event["messages"] = [
+                    {"content": last_plan, "type": "ai", "id": lc_id}
+                ]
+            pause_json = json.dumps(pause_event, default=str, ensure_ascii=False)
             await r.xadd(
                 f"{EVENT_STREAM_PREFIX}:{task_id}",
                 {"event": pause_json},
@@ -295,6 +383,9 @@ async def _process_one_task(r: redis.Redis) -> None:
             {"event": error_json},
             maxlen=EVENT_STREAM_MAXLEN,
         )
+        # 会话状态机：执行出错 → failed（已落库的 human 消息保留，spec：执行失败标记）
+        from agent.db.persistence import mark_conversation_status
+        await mark_conversation_status(task_id, "failed")
 
     finally:
         # 确认消息已处理

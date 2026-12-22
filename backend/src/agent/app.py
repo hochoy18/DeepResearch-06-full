@@ -158,38 +158,19 @@ async def submit_research(request: Request):
             status_code=503,
         )
 
-    # 建立用户与 task（thread）的关联
+    # 会话持久化：upsert 会话 + 幂等落 human 消息（设计 D2/D3，ADR-013）
     try:
-        from agent.db.engine import get_session_factory
-        from agent.db.models import UserThread
-        from sqlalchemy import select
+        from agent.db.persistence import persist_submit
 
-        # 从用户输入中提取主题摘要作为 title（取第一条 human 消息 = 用户原始问题）
-        messages = body.get("messages", [])
-        title_text = ""
-        for m in messages:
-            if m.get("type") == "human" and m.get("content", "").strip():
-                title_text = m["content"].strip()[:256]
-                break
-
-        async with get_session_factory()() as session:
-            # 检查是否已存在（同一事务内先查后插）
-            existing = await session.execute(
-                select(UserThread).where(
-                    UserThread.user_id == user_id,
-                    UserThread.thread_id == task_id,
-                )
-            )
-            if existing.scalar_one_or_none() is None:
-                session.add(UserThread(
-                    user_id=user_id,
-                    thread_id=task_id,
-                    title=title_text,
-                ))
-                await session.commit()
+        await persist_submit(
+            user_id=user_id,
+            thread_id=task_id,
+            messages=body.get("messages", []),
+            reasoning_model=body.get("reasoning_model", ""),
+        )
     except Exception as exc:
-        logger.warning(f"[用户关联] 写入 user_threads 失败 ({type(exc).__name__}): {exc}")
-        # 不影响任务提交的响应，关联可以后续补录
+        logger.warning(f"[持久化] 写入会话失败 ({type(exc).__name__}): {exc}")
+        # 写库失败不阻断任务受理（设计 D8 降级语义），响应照常返回
 
     return JSONResponse(content={
         "task_id": task_id,
