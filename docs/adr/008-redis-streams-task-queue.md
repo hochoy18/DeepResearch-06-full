@@ -1,7 +1,7 @@
 # ADR-008: 选择 Redis Streams 作为异步任务队列
 
 ## 状态
-Accepted（已采纳）
+Accepted（已采纳；checkpoint 存储已迁至 PostgreSQL——见 ADR-014，本 ADR 的队列/事件流/Plan 暂停继续机制不变）
 
 ## 背景
 全链路异步化和流式输出（ADR-007）是在 LangGraph 同步请求-响应模式下实现的 —— 前端 POST → 后端执行完整流水线 → 返回最终报告。存在问题：

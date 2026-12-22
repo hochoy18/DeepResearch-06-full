@@ -23,8 +23,8 @@
 
 ## 5. ADR 与 issue
 
-- [ ] 5.1 新增 `docs/adr/014-checkpoint-storage-postgres.md`（Accepted）：记录 design.md D1–D9 决策、与 ADR-004/008 的 Partially Supersedes 关系、与 ADR-013 的关系（`aget_state` 语义不变、checkpoint 不再 7 天易失）、按 thread_id 查询 checkpoint 的 SQL 审计示例、`psycopg[binary]` 平台替换说明、连接数上限核算；验证：文件编号正确（014）、ADR 索引/命名符合 `docs/agents/domain.md` 约定
-- [ ] 5.2 用 `gh issue create` 开"checkpoint 容量清理任务"issue（按 thread 最后写入时间用 `adelete_thread` 定期清理，引用本 change 与 ADR-014）；验证：issue 创建成功并记录编号
+- [x] 5.1 新增 `docs/adr/014-checkpoint-storage-postgres.md`（Accepted）：记录 design.md D1–D9 决策、与 ADR-004/008 的 Partially Supersedes 关系、与 ADR-013 的关系（`aget_state` 语义不变、checkpoint 不再 7 天易失）、按 thread_id 查询 checkpoint 的 SQL 审计示例、`psycopg[binary]` 平台替换说明、连接数上限核算；验证：文件编号正确（014）、ADR 索引/命名符合 `docs/agents/domain.md` 约定
+- [x] 5.2 用 `gh issue create` 开"checkpoint 容量清理任务"issue（按 thread 最后写入时间用 `adelete_thread` 定期清理，引用本 change 与 ADR-014）；验证：issue 创建成功并记录编号（已建：#3）
 
 ## 6. 端到端手工验证
 
